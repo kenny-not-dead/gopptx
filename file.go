@@ -570,14 +570,18 @@ func newGroupShape(dg *decodeGroupShape) *GroupShape {
 }
 
 // newNonVisualProperties provides a function to convert the decode
-// non-visual properties (the nvPr element) to the non-visual properties.
+// non-visual properties (the nvPr element) to the non-visual properties:
+// the custom data list (the p:custDataLst element, the media reference of
+// the shape in it) and the extension list are preserved as-is.
 func newNonVisualProperties(dnvp *decodeNonVisualProperties) *NonVisualProperties {
 	if dnvp == nil {
 		return nil
 	}
 
 	return &NonVisualProperties{
-		Ph: dnvp.Ph,
+		Ph:          dnvp.Ph,
+		CustDataLst: dnvp.CustDataLst,
+		ExtLst:      dnvp.ExtLst,
 	}
 }
 
@@ -591,9 +595,11 @@ func newCommonNonVisualProperties(
 	}
 
 	cnvp := &CommonNonVisualProperties{
-		ID:    dcnvp.ID,
-		Name:  dcnvp.Name,
-		Title: dcnvp.Title,
+		ID:      dcnvp.ID,
+		Name:    dcnvp.Name,
+		Descrip: dcnvp.Descrip,
+		Hidden:  dcnvp.Hidden,
+		Title:   dcnvp.Title,
 	}
 
 	if dcnvp.HyperlinkClick != nil {
@@ -647,6 +653,9 @@ func newXfrm(dx *DecodeXfrm) *Xfrm {
 		Extents:      dx.Extents,
 		ChildOffset:  dx.ChildOffset,
 		ChildExtents: dx.ChildExtents,
+		Rot:          dx.Rot,
+		FlipH:        dx.FlipH,
+		FlipV:        dx.FlipV,
 	}
 }
 
@@ -671,20 +680,68 @@ func newPresetGeometry(dpg *DecodePresetGeometry) *PresetGeometry {
 
 	return &PresetGeometry{
 		Preset:          dpg.Preset,
-		AdjustValueList: dpg.AdjustValueList,
+		AdjustValueList: newAdjustValueList(dpg.AdjustValueList),
+	}
+}
+
+// newAdjustValueList provides a function to convert the decode adjust value
+// list to the adjust value list.
+func newAdjustValueList(davl *DecodeAdjustValueList) *AdjustValueList {
+	if davl == nil {
+		return nil
+	}
+
+	return &AdjustValueList{
+		AdjustValues: davl.AdjustValues,
+	}
+}
+
+// newNormAutofit provides a function to convert the decode normal autofit to
+// the normal autofit.
+func newNormAutofit(dna *DecodeNormAutofit) *NormAutofit {
+	if dna == nil {
+		return nil
+	}
+
+	return &NormAutofit{
+		FontScale:              dna.FontScale,
+		LineSpacingReduction:   dna.LineSpacingReduction,
+		SpacingBeforeReduction: dna.SpacingBeforeReduction,
+		SpacingAfterReduction:  dna.SpacingAfterReduction,
+		EastAsian:              dna.EastAsian,
+	}
+}
+
+// newPresetTextWarp provides a function to convert the decode preset text
+// warp to the preset text warp.
+func newPresetTextWarp(dptw *DecodePresetTextWarp) *PresetTextWarp {
+	if dptw == nil {
+		return nil
+	}
+
+	return &PresetTextWarp{
+		Preset:          dptw.Preset,
+		AdjustValueList: newAdjustValueList(dptw.AdjustValueList),
 	}
 }
 
 // newSolidFill provides a function to convert the decode solid fill to the
-// solid fill.
+// solid fill: the color that is not the srgb color (the scheme color, the
+// hsl color or the system color of a loaded presentation, with the color
+// modifiers) is preserved as-is (the raw content of the element).
 func newSolidFill(dsf *DecodeSolidFill) *SolidFill {
 	if dsf == nil {
 		return nil
 	}
 
-	return &SolidFill{
+	sf := &SolidFill{
 		SolidRGBColor: dsf.SolidRGBColor,
 	}
+	if dsf.SolidRGBColor == nil && dsf.Raw != "" {
+		sf.Raw = dsf.Raw
+	}
+
+	return sf
 }
 
 // newLine provides a function to convert the decode line to the line.
@@ -694,10 +751,23 @@ func newLine(dl *DecodeLine) *Line {
 	}
 
 	return &Line{
-		Width:      dl.Width,
-		NoFill:     dl.NoFill,
-		SolidFill:  newSolidFill(dl.SolidFill),
-		PresetDash: dl.PresetDash,
+		Width:         dl.Width,
+		Cap:           dl.Cap,
+		Compound:      dl.Compound,
+		Align:         dl.Align,
+		NoFill:        dl.NoFill,
+		SolidFill:     newSolidFill(dl.SolidFill),
+		GradientFill:  dl.GradientFill,
+		PatternedFill: dl.PatternedFill,
+		GroupFill:     dl.GroupFill,
+		PresetDash:    dl.PresetDash,
+		CustDash:      dl.CustDash,
+		Round:         dl.Round,
+		Bevel:         dl.Bevel,
+		Miter:         dl.Miter,
+		HeadEnd:       dl.HeadEnd,
+		TailEnd:       dl.TailEnd,
+		ExtLst:        dl.ExtLst,
 	}
 }
 
@@ -717,17 +787,40 @@ func newRunProperties(dr *DecodeRunProperties) *RunProperties {
 		Strike:             dr.Strike,
 		Dirty:              dr.Dirty,
 		Err:                dr.Err,
+		Kumimoji:           dr.Kumimoji,
+		Underline:          dr.Underline,
+		Kern:               dr.Kern,
+		Cap:                dr.Cap,
+		Baseline:           dr.Baseline,
+		NoProof:            dr.NoProof,
+		SmtClean:           dr.SmtClean,
+		Rtl:                dr.Rtl,
+		NormalizeH:         dr.NormalizeH,
+		Line:               newLine(dr.Line),
+		NoFill:             dr.NoFill,
+		GradientFill:       dr.GradientFill,
+		BlipFill:           dr.BlipFill,
+		PatternedFill:      dr.PatternedFill,
+		GroupFill:          dr.GroupFill,
+		EffectList:         dr.EffectList,
+		EffectDag:          dr.EffectDag,
+		Highlight:          dr.Highlight,
+		UnderlineLineTx:    dr.UnderlineLineTx,
+		UnderlineLine:      dr.UnderlineLine,
+		UnderlineFillTx:    dr.UnderlineFillTx,
+		UnderlineFill:      dr.UnderlineFill,
 		Latin:              dr.Latin,
 		EastAsian:          dr.EastAsian,
 		ComplexScript:      dr.ComplexScript,
+		Symbol:             dr.Symbol,
 		HyperlinkClick:     newHyperlink(dr.HyperlinkClick),
 		HyperlinkMouseOver: newHyperlink(dr.HyperlinkMouseOver),
+		RightToLeft:        dr.RightToLeft,
+		ExtLst:             dr.ExtLst,
 	}
 
 	if dr.SolidFill != nil {
-		rp.SolidFill = &SolidFill{
-			SolidRGBColor: dr.SolidFill.SolidRGBColor,
-		}
+		rp.SolidFill = newSolidFill(dr.SolidFill)
 	}
 
 	return rp
@@ -785,6 +878,7 @@ func newParagraphProperties(dpp *DecodeParagraphProperties) *ParagraphProperties
 	if dpp.LineSpacing != nil {
 		lineSpacing = &LineSpacing{
 			SpacingPercent: dpp.LineSpacing.SpacingPercent,
+			SpacingPts:     dpp.LineSpacing.SpacingPts,
 		}
 	}
 
@@ -808,40 +902,63 @@ func newParagraphProperties(dpp *DecodeParagraphProperties) *ParagraphProperties
 			Typeface: dbf.Typeface,
 		}
 	}
-	newBulletChar := func(dbc *DecodeBulletChar) *BulletChar {
+	newBulletCharacter := func(dbc *DecodeBulletCharacter) *BulletCharacter {
 		if dbc == nil {
 			return nil
 		}
 
-		return &BulletChar{
+		return &BulletCharacter{
 			Char: dbc.Char,
 		}
 	}
-	newBulletAutoNum := func(dbn *DecodeBulletAutoNum) *BulletAutoNum {
+	newBulletAutoNumber := func(dbn *DecodeBulletAutoNumber) *BulletAutoNumber {
 		if dbn == nil {
 			return nil
 		}
 
-		return &BulletAutoNum{
+		return &BulletAutoNumber{
 			Type:    dbn.Type,
 			StartAt: dbn.StartAt,
 		}
 	}
+	newTabList := func(dtl *DecodeTabList) *TabList {
+		if dtl == nil {
+			return nil
+		}
+
+		return &TabList{
+			Tabs: dtl.Tabs,
+		}
+	}
 
 	return &ParagraphProperties{
-		Indent:           dpp.Indent,
-		Lvl:              dpp.Lvl,
-		MarL:             dpp.MarL,
-		RTL:              dpp.RTL,
-		Align:            dpp.Align,
-		LineSpacing:      lineSpacing,
-		SpacingBefore:    newSpacingChange(dpp.SpacingBefore),
-		SpacingAfter:     newSpacingChange(dpp.SpacingAfter),
-		BuFont:           newBulletFont(dpp.BuFont),
-		BuChar:           newBulletChar(dpp.BuChar),
-		BuAutoNum:        newBulletAutoNum(dpp.BuAutoNum),
-		BuNone:           dpp.BuNone,
-		DefRunProperties: newRunProperties(dpp.DefRunProperties),
+		Indent:              dpp.Indent,
+		Lvl:                 dpp.Lvl,
+		MarL:                dpp.MarL,
+		RTL:                 dpp.RTL,
+		Align:               dpp.Align,
+		DefTabSz:            dpp.DefTabSz,
+		EaLnBrk:             dpp.EaLnBrk,
+		FontAlgn:            dpp.FontAlgn,
+		LatinLnBrk:          dpp.LatinLnBrk,
+		HangPunct:           dpp.HangPunct,
+		LineSpacing:         lineSpacing,
+		SpacingBefore:       newSpacingChange(dpp.SpacingBefore),
+		SpacingAfter:        newSpacingChange(dpp.SpacingAfter),
+		BulletColorFromText: dpp.BulletColorFromText,
+		BulletColor:         dpp.BulletColor,
+		BulletSizeFromText:  dpp.BulletSizeFromText,
+		BulletSizePercent:   dpp.BulletSizePercent,
+		BulletSizePoints:    dpp.BulletSizePoints,
+		BulletFontFromText:  dpp.BulletFontFromText,
+		BulletFont:          newBulletFont(dpp.BulletFont),
+		BulletNone:          dpp.BulletNone,
+		BulletAutoNumber:    newBulletAutoNumber(dpp.BulletAutoNumber),
+		BulletCharacter:     newBulletCharacter(dpp.BulletCharacter),
+		BulletImage:         dpp.BulletImage,
+		TabList:             newTabList(dpp.TabList),
+		DefRunProperties:    newRunProperties(dpp.DefRunProperties),
+		ExtLst:              dpp.ExtLst,
 	}
 }
 
@@ -908,9 +1025,24 @@ func newTextBody(dt *DecodeTextBody) *TextBody {
 			RIns:             dt.BodyProperties.RIns,
 			Wrap:             dt.BodyProperties.Wrap,
 			TIns:             dt.BodyProperties.TIns,
-			NormAutofit:      dt.BodyProperties.NormAutofit,
+			Rot:              dt.BodyProperties.Rot,
+			Vert:             dt.BodyProperties.Vert,
+			NumCol:           dt.BodyProperties.NumCol,
+			SpcCol:           dt.BodyProperties.SpcCol,
+			RTL:              dt.BodyProperties.RTL,
+			FontAlgn:         dt.BodyProperties.FontAlgn,
+			Upright:          dt.BodyProperties.Upright,
+			CompatLnSpc:      dt.BodyProperties.CompatLnSpc,
+			ForceAA:          dt.BodyProperties.ForceAA,
+			NlStop:           dt.BodyProperties.NlStop,
+			PresetTextWarp:   newPresetTextWarp(dt.BodyProperties.PresetTextWarp),
+			NormAutofit:      newNormAutofit(dt.BodyProperties.NormAutofit),
 			SpAutoFit:        dt.BodyProperties.SpAutoFit,
 			NoAutofit:        dt.BodyProperties.NoAutofit,
+			Scene3D:          dt.BodyProperties.Scene3D,
+			Shape3D:          dt.BodyProperties.Shape3D,
+			FlatTx:           dt.BodyProperties.FlatTx,
+			ExtLst:           dt.BodyProperties.ExtLst,
 		}
 	}
 
@@ -934,8 +1066,16 @@ func newShapeProperties(dsp *DecodeShapeProperties) *ShapeProperties {
 		PresetGeometry: newPresetGeometry(dsp.PresetGeometry),
 		NoFill:         dsp.NoFill,
 		SolidFill:      newSolidFill(dsp.SolidFill),
+		GradientFill:   dsp.GradientFill,
+		BlipFill:       dsp.BlipFill,
+		PatternedFill:  dsp.PatternedFill,
+		GroupFill:      dsp.GroupFill,
 		Ln:             newLine(dsp.Ln),
 		EffectList:     dsp.EffectList,
+		EffectDag:      dsp.EffectDag,
+		Scene3D:        dsp.Scene3D,
+		Shape3D:        dsp.Shape3D,
+		ExtLst:         dsp.ExtLst,
 	}
 }
 
@@ -971,6 +1111,7 @@ func newShape(ds decodeShape) Shape {
 	return Shape{
 		NonVisualShapeProperties: newNonVisualShapeProperties(ds.NonVisualShapeProperties),
 		ShapeProperties:          newShapeProperties(ds.ShapeProperties),
+		Style:                    ds.Style,
 		TextBody:                 newTextBody(ds.TextBody),
 	}
 }
@@ -1061,7 +1202,8 @@ func newConnector(dc decodeConnector) Connector {
 }
 
 // newBG provides a function to convert the decode background to the
-// background.
+// background: the fills that are not the srgb color and the effects are
+// preserved as-is (the raw content of the element).
 func newBG(db *DecodeBackground) *bg {
 	if db == nil {
 		return nil
@@ -1070,13 +1212,22 @@ func newBG(db *DecodeBackground) *bg {
 	var bgProps *bgProperties
 	if db.BGProperties != nil {
 		bgProps = &bgProperties{
-			NoFill:     db.BGProperties.NoFill,
-			SolidFill:  newSolidFill(db.BGProperties.SolidFill),
-			EffectList: db.BGProperties.EffectList,
+			NoFill:        db.BGProperties.NoFill,
+			SolidFill:     newSolidFill(db.BGProperties.SolidFill),
+			GradientFill:  db.BGProperties.GradientFill,
+			BlipFill:      db.BGProperties.BlipFill,
+			PatternedFill: db.BGProperties.PatternedFill,
+			GroupFill:     db.BGProperties.GroupFill,
+			EffectList:    db.BGProperties.EffectList,
+			EffectDag:     db.BGProperties.EffectDag,
+			ExtLst:        db.BGProperties.ExtLst,
 		}
 	}
 
-	return &bg{BGProperties: bgProps}
+	return &bg{
+		BGProperties: bgProps,
+		BGRef:        db.BGRef,
+	}
 }
 
 // slideWriter provides a function to save ppt/slides/slide%d.xml after
@@ -1140,6 +1291,9 @@ func (f *File) slideWriter() {
 				}
 			}
 
+			transition := ds.Transition
+			timing := ds.Timing
+
 			output, _ := xml.Marshal(&Slide{
 				XMLName:  ds.XMLName,
 				XMLNSA:   NameSpaceDrawingML.Value,
@@ -1161,10 +1315,15 @@ func (f *File) slideWriter() {
 						GroupShape:                    groups,
 						shapeOrder:                    order,
 					},
-					ExtLst: newSlideDataExtLst(ds.CommonSlideData.ExtLst),
+					CustDataLst: ds.CommonSlideData.CustDataLst,
+					Controls:    ds.CommonSlideData.Controls,
+					ExtLst:      newSlideDataExtLst(ds.CommonSlideData.ExtLst),
 				},
 				ColorMapOverride: clrMapOverride,
+				Transition:       transition,
+				Timing:           timing,
 				AlternateContent: altContent,
+				ExtLst:           newSlideDataExtLst(ds.ExtLst),
 			})
 
 			f.saveFileList(p.(string), f.replaceNameSpaceBytes(p.(string), output))

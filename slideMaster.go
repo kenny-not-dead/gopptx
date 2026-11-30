@@ -83,28 +83,24 @@ func (f *File) masterReader(masterID int) (*decodeSlideMaster, string, error) {
 // modification of the master is not supported for such parts, so the master
 // cannot be modified without losing the content of such elements). The
 // elements of the slide master (the color map, the slide layout id list, the
-// timing, the header footer, the text styles and the extension list) are
-// preserved as-is on the master round trip.
+// transition, the timing, the header footer, the text styles and the
+// extension list) are preserved on the master round trip (the transition is
+// modeled by the attributes and the raw content of the children, the other
+// elements are preserved as-is).
 func (f *File) masterCheckModifiable(path string, dm *decodeSlideMaster) error {
 	raw := f.readBytes(path)
 	if element := commonSlideDataUnsupportedElement(raw); element != "" {
 		return ErrSlideMasterUnsupported{Master: path, Element: element}
 	}
-	// the top level elements of the slide master that are not modeled by the
-	// master round trip (the markup compatibility elements of the slide master
-	// root and the transition element, the attributes of the transition
-	// element are not modeled, the same as in the slide layout round trip)
+	// the top level element of the slide master that is not modeled by the
+	// master round trip: the markup compatibility element after the cSld
+	// element (the transition, the timing and the other elements of the
+	// slide master are modeled, the same as in the slide round trip)
 	if i := bytes.Index(raw, []byte("</p:cSld>")); i != -1 {
 		if bytes.Contains(raw[i:], []byte("<mc:AlternateContent")) {
 			return ErrSlideMasterUnsupported{
 				Master:  path,
 				Element: "the markup compatibility element of the slide master",
-			}
-		}
-		if bytes.Contains(raw[i:], []byte(":transition")) {
-			return ErrSlideMasterUnsupported{
-				Master:  path,
-				Element: "the transition element of the slide master",
 			}
 		}
 	}
@@ -156,7 +152,9 @@ func (f *File) saveSlideMaster(path string, dm *decodeSlideMaster) error {
 				Shape:                         shapes,
 				shapeOrder:                    order,
 			},
-			ExtLst: newSlideDataExtLst(dm.CommonSlideData.ExtLst),
+			CustDataLst: dm.CommonSlideData.CustDataLst,
+			Controls:    dm.CommonSlideData.Controls,
+			ExtLst:      newSlideDataExtLst(dm.CommonSlideData.ExtLst),
 		},
 		ColorMap:          dm.ColorMap,
 		SlideLayoutIDList: dm.SlideLayoutIDList,

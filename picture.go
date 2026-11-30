@@ -249,8 +249,8 @@ func (f *File) AddImageFromBytes(slideID int, data []byte, opts *PictureOptions)
 			PresetGeometry: &DecodePresetGeometry{
 				Preset: "rect",
 			},
-			NoFill: &noFill{},
-			Ln:     &DecodeLine{NoFill: &noFill{}},
+			NoFill: &NoFill{},
+			Ln:     &DecodeLine{NoFill: &NoFill{}},
 		},
 	}
 

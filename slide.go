@@ -253,6 +253,32 @@ func (f *File) SetShapeTextBody(slideID int, shapeID int, textBody DecodeTextBod
 	return ErrShapeNotExist{shapeID}
 }
 
+// newTextRunParagraph provides a function to build the paragraph from the
+// text runs: the runs (a:r), the line breaks (a:br) and the fields (a:fld)
+// are placed in the order of the text runs, and the document order of the
+// children of the paragraph is recorded, the same order the text runs are
+// returned by the method GetShapeTextRuns.
+func newTextRunParagraph(textRuns []TextRun) DecodeParagraph {
+	var paragraph DecodeParagraph
+	for _, textRun := range textRuns {
+		var entry paragraphOrderEntry
+		switch textRun.Kind {
+		case TextRunText:
+			paragraph.Runs = append(paragraph.Runs, textRun.Run)
+			entry = paragraphOrderEntry{kind: paragraphOrderRun, index: len(paragraph.Runs) - 1}
+		case TextRunBreak:
+			paragraph.Breaks = append(paragraph.Breaks, textRun.Break)
+			entry = paragraphOrderEntry{kind: paragraphOrderBr, index: len(paragraph.Breaks) - 1}
+		case TextRunField:
+			paragraph.Field = append(paragraph.Field, textRun.Field)
+			entry = paragraphOrderEntry{kind: paragraphOrderField, index: len(paragraph.Field) - 1}
+		}
+		paragraph.paragraphOrder = append(paragraph.paragraphOrder, entry)
+	}
+
+	return paragraph
+}
+
 // newSetShapeTextParagraph provides a function to build the paragraph of the
 // set shape text: the text is set as a single paragraph with one run per
 // line and a line break (a:br) between the lines, without the run properties
@@ -260,27 +286,15 @@ func (f *File) SetShapeTextBody(slideID int, shapeID int, textBody DecodeTextBod
 // breaks are interleaved in the document order.
 func newSetShapeTextParagraph(text string) DecodeParagraph {
 	lines := strings.Split(text, "\n")
-	runs := make([]DecodeRuns, 0, len(lines))
-	brs := make([]DecodeBr, 0, len(lines))
+	textRuns := make([]TextRun, 0, 2*len(lines)-1)
 	for i, line := range lines {
 		if i > 0 {
-			brs = append(brs, DecodeBr{})
+			textRuns = append(textRuns, TextRun{Kind: TextRunBreak, Break: DecodeBr{}})
 		}
-		runs = append(runs, DecodeRuns{Text: line})
+		textRuns = append(textRuns, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: line}})
 	}
 
-	order := make([]paragraphOrderEntry, 0, len(runs)+len(brs))
-	for i := range brs {
-		order = append(order, paragraphOrderEntry{kind: paragraphOrderRun, index: i})
-		order = append(order, paragraphOrderEntry{kind: paragraphOrderBr, index: i})
-	}
-	order = append(order, paragraphOrderEntry{kind: paragraphOrderRun, index: len(brs)})
-
-	return DecodeParagraph{
-		Runs:           runs,
-		Breaks:         brs,
-		paragraphOrder: order,
-	}
+	return newTextRunParagraph(textRuns)
 }
 
 // SetShapeText provides a function to set the text of the shape by the given
@@ -314,6 +328,256 @@ func (f *File) SetShapeText(slideID int, shapeID int, text string) error {
 			}
 		}
 		shape.TextBody.Paragraph = []DecodeParagraph{paragraph}
+
+		return nil
+	}
+
+	return ErrShapeNotExist{shapeID}
+}
+
+// SetShapeTextRuns provides a function to set the text of the shape by the
+// given shape id, replacing the paragraphs of the text body of the shape:
+// each paragraph is the text runs (the runs a:r, the line breaks a:br and
+// the fields a:fld) in the order of the paragraph, the same model the
+// method GetShapeTextRuns returns: the position of the line break (between
+// which runs) is the index of the break in the paragraph, and the run
+// properties (the formatting) of each element are set on it. The body
+// properties and the list style of the current text body are kept. Note
+// that the paragraph properties (a:pPr) and the end paragraph run
+// properties (a:endParaRPr) are not part of the model and are not kept:
+// use the method SetShapeTextParagraphs when they must be preserved.
+//
+//	f.SetShapeTextRuns(256, 8, [][]TextRun{
+//		{
+//			{Kind: TextRunText, Run: DecodeRuns{Text: "Line 1"}},
+//			{Kind: TextRunBreak, Break: DecodeBr{}},
+//			{Kind: TextRunText, Run: DecodeRuns{Text: "Line 2"}},
+//		},
+//	})
+func (f *File) SetShapeTextRuns(slideID int, shapeID int, paragraphs [][]TextRun) error {
+	for i := range paragraphs {
+		if err := checkTextRuns(paragraphs[i]); err != nil {
+			return fmt.Errorf("%w (the paragraph %d)", err, i)
+		}
+	}
+
+	paras := make([]DecodeParagraph, 0, len(paragraphs))
+	for _, textRuns := range paragraphs {
+		paras = append(paras, newTextRunParagraph(textRuns))
+	}
+
+	return f.setShapeParagraphs(slideID, shapeID, paras)
+}
+
+// checkTextRuns provides a function to check the kind of each text run:
+// the kind must be one of the kinds of the children of the paragraph (the
+// run TextRunText, the line break TextRunBreak or the field TextRunField).
+func checkTextRuns(textRuns []TextRun) error {
+	for _, textRun := range textRuns {
+		if textRun.Kind != TextRunText &&
+			textRun.Kind != TextRunBreak &&
+			textRun.Kind != TextRunField {
+			return fmt.Errorf("%w: the kind %d is invalid", ErrTextRunKindInvalid, textRun.Kind)
+		}
+	}
+
+	return nil
+}
+
+// setShapeParagraphs provides a function to replace the paragraphs of the
+// text body of the shape by the given shape id with the given paragraphs,
+// keeping the body properties and the list style of the current text body
+// (the text body is created with the empty body properties and the list
+// style when the shape has no text body).
+func (f *File) setShapeParagraphs(slideID int, shapeID int, paragraphs []DecodeParagraph) error {
+	slide, err := f.slideReader(slideID)
+	if err != nil {
+		return err
+	}
+
+	for i := range slide.CommonSlideData.ShapeTree.Children {
+		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
+		if shape == nil ||
+			shape.NonVisualShapeProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
+			continue
+		}
+		if shape.TextBody == nil {
+			shape.TextBody = &DecodeTextBody{
+				BodyProperties: &DecodeBodyProperties{},
+				ListStyle:      &struct{}{},
+			}
+		}
+		shape.TextBody.Paragraph = paragraphs
+
+		return nil
+	}
+
+	return ErrShapeNotExist{shapeID}
+}
+
+// TextParagraph is a paragraph of the text body of the shape: the paragraph
+// properties (a:pPr), the text runs (the runs a:r, the line breaks a:br and
+// the fields a:fld) in the document order of the paragraph, and the end
+// paragraph run properties (a:endParaRPr). It is the model the methods
+// GetShapeTextParagraphs and SetShapeTextParagraphs exchange: the text body
+// of the shape can be read, modified (for example, a run can be appended to
+// the paragraph) and set back without losing the paragraph properties, the
+// same way GetShapeTextRuns and SetShapeTextRuns exchange the text runs of
+// the paragraph.
+type TextParagraph struct {
+	// Properties is the paragraph properties (a:pPr) element of the
+	// paragraph: the alignment, the level, the bullets, the line spacing
+	// and so on. It is nil when the paragraph has no paragraph properties.
+	Properties *DecodeParagraphProperties
+	// Runs is the text runs of the paragraph (the runs a:r, the line
+	// breaks a:br and the fields a:fld) in the document order of the
+	// paragraph: the position of the line break (between which runs) is
+	// the index of the break in the slice.
+	Runs []TextRun
+	// EndParagraphRunProperties is the end paragraph run properties
+	// (a:endParaRPr) element of the paragraph. It is nil when the
+	// paragraph has no end paragraph run properties.
+	EndParagraphRunProperties *DecodeRunProperties
+}
+
+// GetShapeTextParagraphs provides a function to get the paragraphs of the
+// text body of the shape by the given slide id and the shape id: each
+// paragraph is the paragraph properties (a:pPr), the text runs (the runs
+// a:r, the line breaks a:br and the fields a:fld) in the document order of
+// the paragraph, and the end paragraph run properties (a:endParaRPr). It
+// returns an empty slice when the shape has no text body.
+//
+//	paras, err := f.GetShapeTextParagraphs(256, 8)
+func (f *File) GetShapeTextParagraphs(slideID int, shapeID int) ([]TextParagraph, error) {
+	var paragraphs []TextParagraph
+	slide, err := f.slideReader(slideID)
+	if err != nil {
+		return paragraphs, err
+	}
+
+	for i := range slide.CommonSlideData.ShapeTree.Children {
+		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
+		if shape == nil ||
+			shape.NonVisualShapeProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
+			continue
+		}
+
+		if shape.TextBody != nil {
+			paragraphs = make([]TextParagraph, 0, len(shape.TextBody.Paragraph))
+			for j := range shape.TextBody.Paragraph {
+				para := &shape.TextBody.Paragraph[j]
+				paragraphs = append(paragraphs, TextParagraph{
+					Properties:                para.ParagraphProperties,
+					Runs:                      para.TextRuns(),
+					EndParagraphRunProperties: para.EndParagraphRunProperties,
+				})
+			}
+		}
+
+		return paragraphs, nil
+	}
+
+	return nil, ErrShapeNotExist{shapeID}
+}
+
+// SetShapeTextParagraphs provides a function to set the text of the shape
+// by the given shape id, replacing the paragraphs of the text body of the
+// shape: each paragraph is the paragraph properties (a:pPr), the text runs
+// (the runs a:r, the line breaks a:br and the fields a:fld) in the order of
+// the paragraph, and the end paragraph run properties (a:endParaRPr), the
+// same model the method GetShapeTextParagraphs returns. The body properties
+// and the list style of the current text body are kept.
+//
+//	f.SetShapeTextParagraphs(256, 8, []TextParagraph{{
+//		Runs: []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: "Line 1"}}},
+//	}})
+func (f *File) SetShapeTextParagraphs(slideID int, shapeID int, paragraphs []TextParagraph) error {
+	for i := range paragraphs {
+		if err := checkTextRuns(paragraphs[i].Runs); err != nil {
+			return fmt.Errorf("%w (the paragraph %d)", err, i)
+		}
+	}
+
+	paras := make([]DecodeParagraph, 0, len(paragraphs))
+	for i := range paragraphs {
+		tp := &paragraphs[i]
+		para := newTextRunParagraph(tp.Runs)
+		para.ParagraphProperties = tp.Properties
+		para.EndParagraphRunProperties = tp.EndParagraphRunProperties
+		paras = append(paras, para)
+	}
+
+	return f.setShapeParagraphs(slideID, shapeID, paras)
+}
+
+// AppendShapeTextRuns provides a function to append the text runs to the
+// last paragraph of the text body of the shape by the given shape id: the
+// runs (a:r), the line breaks (a:br) and the fields (a:fld) are appended in
+// the given order after the existing children of the paragraph, and the
+// paragraph properties (a:pPr) and the end paragraph run properties
+// (a:endParaRPr) of the paragraph are kept. The text body is created with
+// the empty body properties and the list style when the shape has no text
+// body, and the empty paragraph is created when the text body has no
+// paragraphs.
+//
+//	f.AppendShapeTextRuns(256, 8, []TextRun{
+//		{Kind: TextRunText, Run: DecodeRuns{Text: " more"}},
+//	})
+func (f *File) AppendShapeTextRuns(slideID int, shapeID int, textRuns []TextRun) error {
+	if err := checkTextRuns(textRuns); err != nil {
+		return err
+	}
+
+	slide, err := f.slideReader(slideID)
+	if err != nil {
+		return err
+	}
+
+	for i := range slide.CommonSlideData.ShapeTree.Children {
+		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
+		if shape == nil ||
+			shape.NonVisualShapeProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
+			continue
+		}
+		if shape.TextBody == nil {
+			shape.TextBody = &DecodeTextBody{
+				BodyProperties: &DecodeBodyProperties{},
+				ListStyle:      &struct{}{},
+			}
+		}
+		if len(shape.TextBody.Paragraph) == 0 {
+			shape.TextBody.Paragraph = []DecodeParagraph{{}}
+		}
+		paragraph := &shape.TextBody.Paragraph[len(shape.TextBody.Paragraph)-1]
+
+		// the document order of the existing children (the recorded order,
+		// or the block order when it is not recorded) is recorded before
+		// the appended children are added to the paragraph
+		seed := paragraph.paragraphOrderEntries()
+
+		order := make([]paragraphOrderEntry, 0, len(textRuns))
+		for _, textRun := range textRuns {
+			switch textRun.Kind {
+			case TextRunText:
+				paragraph.Runs = append(paragraph.Runs, textRun.Run)
+				order = append(order, paragraphOrderEntry{kind: paragraphOrderRun, index: len(paragraph.Runs) - 1})
+			case TextRunBreak:
+				paragraph.Breaks = append(paragraph.Breaks, textRun.Break)
+				order = append(order, paragraphOrderEntry{kind: paragraphOrderBr, index: len(paragraph.Breaks) - 1})
+			case TextRunField:
+				paragraph.Field = append(paragraph.Field, textRun.Field)
+				order = append(order, paragraphOrderEntry{kind: paragraphOrderField, index: len(paragraph.Field) - 1})
+			}
+		}
+		// the appended children are after the existing children of the
+		// paragraph
+		paragraph.paragraphOrder = append(seed, order...)
 
 		return nil
 	}
@@ -507,8 +771,88 @@ func (f *File) DeleteShapeFill(slideID int, shapeID int) error {
 		if shape.ShapeProperties == nil {
 			shape.ShapeProperties = &DecodeShapeProperties{}
 		}
-		shape.ShapeProperties.NoFill = &noFill{}
+		shape.ShapeProperties.NoFill = &NoFill{}
 		shape.ShapeProperties.SolidFill = nil
+
+		return nil
+	}
+
+	return ErrShapeNotExist{shapeID}
+}
+
+// SetShapeLine provides a function to set the line (a:ln) of the shape by
+// given shape id, replacing the current line of the shape.
+func (f *File) SetShapeLine(slideID int, shapeID int, line DecodeLine) error {
+	slide, err := f.slideReader(slideID)
+	if err != nil {
+		return err
+	}
+
+	for i := range slide.CommonSlideData.ShapeTree.Children {
+		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
+		if shape == nil ||
+			shape.NonVisualShapeProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
+			continue
+		}
+		if shape.ShapeProperties == nil {
+			shape.ShapeProperties = &DecodeShapeProperties{}
+		}
+		shape.ShapeProperties.Ln = &line
+
+		return nil
+	}
+
+	return ErrShapeNotExist{shapeID}
+}
+
+// GetShapeLine provides a function to get the line (a:ln) of the shape by
+// given shape id. It returns nil when the shape has no line.
+func (f *File) GetShapeLine(slideID int, shapeID int) (*DecodeLine, error) {
+	slide, err := f.slideReader(slideID)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range slide.CommonSlideData.ShapeTree.Children {
+		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
+		if shape == nil ||
+			shape.NonVisualShapeProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
+			continue
+		}
+		if shape.ShapeProperties == nil {
+			return nil, nil
+		}
+
+		return shape.ShapeProperties.Ln, nil
+	}
+
+	return nil, ErrShapeNotExist{shapeID}
+}
+
+// DeleteShapeLine provides a function to delete the line (a:ln) of the
+// shape by given shape id.
+func (f *File) DeleteShapeLine(slideID int, shapeID int) error {
+	slide, err := f.slideReader(slideID)
+	if err != nil {
+		return err
+	}
+
+	for i := range slide.CommonSlideData.ShapeTree.Children {
+		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
+		if shape == nil ||
+			shape.NonVisualShapeProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
+			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
+			continue
+		}
+		if shape.ShapeProperties == nil {
+			return nil
+		}
+		shape.ShapeProperties.Ln = nil
 
 		return nil
 	}
@@ -734,6 +1078,49 @@ func newDecodeShape(shapeID int, shapeProperties DecodeShapeProperties, textBody
 		ShapeProperties: &shapeProperties,
 		TextBody:        &textBody,
 	}
+}
+
+// CreateTextbox provides a function to create a new text box on the slide by
+// the given slide id: the text box is the shape with the preset geometry
+// "rect" and the text box marker (the txBox attribute of the cNvSpPr
+// element), at the given position (the x and the y coordinates of the top
+// left corner, in EMU) and with the given size (the cx and the cy extents,
+// in EMU), with the given text (the same text the method SetShapeText sets:
+// one run per line, a line break between the lines). It returns the id of
+// the text box in the slide after it appended.
+//
+//	f.CreateTextbox(256, 914400, 914400, 5486400, 1828800, "Hello")
+func (f *File) CreateTextbox(slideID int, x, y, cx, cy int, text string) (int, error) {
+	slide, err := f.slideReader(slideID)
+	if err != nil {
+		return -1, err
+	}
+
+	shapeProperties := DecodeShapeProperties{
+		Xfrm: &DecodeXfrm{
+			Offset:  &Offset{X: x, Y: y},
+			Extents: &Extents{CX: cx, CY: cy},
+		},
+		PresetGeometry: &DecodePresetGeometry{Preset: "rect"},
+	}
+	textBody := DecodeTextBody{
+		BodyProperties: &DecodeBodyProperties{},
+		Paragraph:      []DecodeParagraph{newSetShapeTextParagraph(text)},
+	}
+
+	// the shape id must be unique in the whole shape tree (sp + pic +
+	// cxnSp), the same way CreateShape allocates shape ids
+	shapeID := f.nextShapeID(slide)
+
+	shape := newDecodeShape(shapeID, shapeProperties, textBody)
+	textBox := true
+	shape.NonVisualShapeProperties.CommonNonVisualShapeProperties.TxBox = &textBox
+
+	// the new text box is appended to the end of the shape tree: it is
+	// drawn above the existing shapes of the slide
+	slide.CommonSlideData.ShapeTree.Children = append(slide.CommonSlideData.ShapeTree.Children, decodeShapeTreeChild{Shape: &shape})
+
+	return shapeID, nil
 }
 
 // DeleteShape provides a function to delete shape on slide by given shape id.

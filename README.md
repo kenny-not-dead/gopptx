@@ -687,6 +687,89 @@ func main() {
 }
 ```
 
+When the text of the shape is richer than the plain lines (the runs with the
+formatting, the line breaks and the fields mixed in the document order), use
+`SetShapeTextRuns`: it takes the same model `GetShapeTextRuns` returns, so
+the text runs read from the shape can be modified and set back. The runs
+(`a:r`), the line breaks (`a:br`) and the fields (`a:fld`) are placed in the
+order of the text runs, the run properties (the formatting) of each element
+are set on it, and the body properties and the list style of the current
+text body are kept.
+
+```go
+    // Set the text of the shape from the text runs: the run with the bold
+    // formatting, the line break, the run and the slide number field, in
+    // the order of the paragraph.
+    bold := 1
+    if err := f.SetShapeTextRuns(256, 8, [][]gopptx.TextRun{
+        {
+            {Kind: gopptx.TextRunText, Run: gopptx.DecodeRuns{
+                RunProperties: &gopptx.DecodeRunProperties{Bold: &bold},
+                Text:          "Line 1",
+            }},
+            {Kind: gopptx.TextRunBreak, Break: gopptx.DecodeBr{}},
+            {Kind: gopptx.TextRunText, Run: gopptx.DecodeRuns{Text: "Line 2"}},
+            {Kind: gopptx.TextRunField, Field: gopptx.NewSlideNumberField()},
+        },
+    }); err != nil {
+        fmt.Println(err)
+        return
+    }
+```
+
+When the text of the shape must be modified in place (a run appended to the
+existing paragraph, for example), read the text runs with
+`GetShapeTextRuns` and set them back with `SetShapeTextRuns`, or use
+`AppendShapeTextRuns` to append the text runs to the last paragraph of the
+shape without the read-modify-write cycle. The model `TextParagraph` (the
+methods `GetShapeTextParagraphs` and `SetShapeTextParagraphs`) is the same
+text runs with the paragraph properties (a:pPr) and the end paragraph run
+properties (a:endParaRPr) of the paragraph: use it when the paragraph
+properties (the alignment, the bullets and so on) must be kept on the round
+trip, the methods with the plain text runs do not keep them.
+
+```go
+    // Append the text run to the last paragraph of the shape: the paragraph
+    // properties (a:pPr) and the end paragraph run properties (a:endParaRPr)
+    // of the paragraph are kept.
+    if err := f.AppendShapeTextRuns(256, 8, []gopptx.TextRun{
+        {Kind: gopptx.TextRunText, Run: gopptx.DecodeRuns{Text: " more"}},
+    }); err != nil {
+        fmt.Println(err)
+        return
+    }
+
+    // Replace the text of the slide (all the slides of the presentation with
+    // ReplaceText): the placeholder can be split between the runs, the runs
+    // of the occurrence are merged into a single run with the run properties
+    // of the first run of the occurrence, and the occurrence is not replaced
+    // when it crosses a line break (a:br) or a field (a:fld) of a paragraph.
+    if n, err := f.ReplaceSlideText(256, "{{title}}", "The Title"); err != nil {
+        fmt.Println(err)
+        return
+    }
+    fmt.Println(n) // the number of the replaced occurrences
+```
+
+A new text box is created by the method `CreateTextbox` (the preset geometry
+"rect", the position and the size in EMU, the text is the same text the
+method `SetShapeText` sets):
+
+```go
+    id, err := f.CreateTextbox(256, 914400, 914400, 5486400, 1828800, "Hello")
+    if err != nil {
+        fmt.Println(err)
+        return
+    }
+    _ = id // the id of the text box in the slide
+```
+
+The line (a:ln) of the shape is set by the methods `SetShapeLine` and
+`DeleteShapeLine` (the solid fill and the width of the line, the same way
+the fill of the shape is set by `SetShapeFill` and `DeleteShapeFill`), and
+the no fill of the shape is the empty noFill type (exported):
+`&gopptx.NoFill{}`.
+
 The text of the shape is read by the two functions: `GetShapeText` returns
 the text of the shape as a flat string: the runs of the paragraph are joined
 without the separator, the line break (`a:br`) of the paragraph and the
@@ -737,7 +820,23 @@ break in the text runs of the paragraph.
 When a slide is modified and saved, the text of the slide is preserved
 together with the shapes and the pictures, including the line breaks, the
 fields (for example the slide number field of the type `slidenum`) and the
-document order of the children of the paragraphs.
+document order of the children of the paragraphs. The round trip keeps the
+elements of the slide that are not modified by the API.
+
+The parts of the slide that are not modeled by the API are preserved as-is
+(the raw XML content of the element), so nothing is lost on a read-modify-
+save cycle: the fills that are not the srgb color (the scheme colors with
+the color modifiers, the gradient fills with the stops, the patterned and
+the group fills), the effects (the shadows and the glows of the `effectLst`
+element), the 3d properties (`scene3d`, `sp3d`), the extension lists
+(`extLst`), the custom data list and the media references of the shapes
+(`custDataLst`), the tab stops of the paragraphs (`tabLst`), the arrows of
+the line (`headEnd`, `tailEnd`), the text effect of the text bodies
+(`prstTxWarp`), the background of the slide (including the picture fill and
+the background style reference `bgRef`), the controls, and the custom data
+list of the common slide data. The modeled parts (the attributes, the
+colors, the sizes, the fonts) are returned with their values. See the
+`fidelity_test.go` test file for the coverage of the round trip.
 
 ## Contributing
 

@@ -96,16 +96,22 @@ func (f *File) layoutReader(layoutID int) (*decodeSlideLayout, string, error) {
 // layoutCheckModifiable provides a function to check the slide layout for
 // the elements that are not supported by the layout modification (the
 // modification of the layout is not supported for such parts, so the layout
-// cannot be modified without losing the content of such elements).
+// cannot be modified without losing the content of such elements). The
+// elements of the slide layout (the color map override, the transition, the
+// timing, the extension list and the markup compatibility element of the
+// root) are preserved on the layout round trip (the transition is modeled
+// by the attributes and the raw content of the children, the timing and the
+// other elements are preserved as-is).
 func (f *File) layoutCheckModifiable(path string, ds *decodeSlideLayout) error {
 	raw := f.readBytes(path)
 
-	// the elements that are not modeled by the layout round trip (the
-	// markup compatibility elements of the layout root are preserved as-is,
-	// the same as in the slide round trip)
+	// the elements that are not modeled by the layout round trip (the header
+	// footer element of the layout root, the group shape of the shape tree
+	// and the custom data list, the controls and the override color map of
+	// the common slide data)
 	stripped := mcAlternateContentRe.ReplaceAll(raw, nil)
 	for _, element := range []string{
-		":grpSp>", ":transition", ":timing", ":hf",
+		":grpSp>", ":hf",
 	} {
 		if bytes.Contains(stripped, []byte(element)) {
 			return ErrSlideLayoutUnsupported{

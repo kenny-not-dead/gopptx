@@ -199,10 +199,10 @@ func TestSlideNumberField(t *testing.T) {
 	}
 }
 
-// TestSetShapeTextBodyBuAutoNum checks that the auto numbering of the
+// TestSetShapeTextBodyBulletAutoNumber checks that the auto numbering of the
 // paragraph (a:buAutoNum) is written on save and is preserved on the next
 // load.
-func TestSetShapeTextBodyBuAutoNum(t *testing.T) {
+func TestSetShapeTextBodyBulletAutoNumber(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 	slideID := f.GetSlideList()[0]
@@ -214,15 +214,15 @@ func TestSetShapeTextBodyBuAutoNum(t *testing.T) {
 		Paragraph: []DecodeParagraph{
 			{
 				ParagraphProperties: &DecodeParagraphProperties{
-					BuFont:    &DecodeBulletFont{Typeface: "Arial"},
-					BuAutoNum: &DecodeBulletAutoNum{Type: "arabicPeriod"},
+					BulletFont:       &DecodeBulletFont{Typeface: "Arial"},
+					BulletAutoNumber: &DecodeBulletAutoNumber{Type: "arabicPeriod"},
 				},
 				Runs: []DecodeRuns{{Text: "First item"}},
 			},
 			{
 				ParagraphProperties: &DecodeParagraphProperties{
-					BuFont:    &DecodeBulletFont{Typeface: "Arial"},
-					BuAutoNum: &DecodeBulletAutoNum{Type: "arabicPeriod", StartAt: &startAt},
+					BulletFont:       &DecodeBulletFont{Typeface: "Arial"},
+					BulletAutoNumber: &DecodeBulletAutoNumber{Type: "arabicPeriod", StartAt: &startAt},
 				},
 				Runs: []DecodeRuns{{Text: "Second item"}},
 			},
@@ -270,13 +270,13 @@ func TestSetShapeTextBodyBuAutoNum(t *testing.T) {
 		t.Fatalf("the number of paragraphs is %d, want 2", len(body.Paragraph))
 	}
 	for i, para := range body.Paragraph {
-		if para.ParagraphProperties == nil || para.ParagraphProperties.BuAutoNum == nil ||
-			para.ParagraphProperties.BuAutoNum.Type != "arabicPeriod" {
+		if para.ParagraphProperties == nil || para.ParagraphProperties.BulletAutoNumber == nil ||
+			para.ParagraphProperties.BulletAutoNumber.Type != "arabicPeriod" {
 			t.Fatalf("the buAutoNum element of the paragraph %d is not preserved: %+v",
 				i, para.ParagraphProperties)
 		}
 	}
-	got := body.Paragraph[1].ParagraphProperties.BuAutoNum.StartAt
+	got := body.Paragraph[1].ParagraphProperties.BulletAutoNumber.StartAt
 	if got == nil || *got != startAt {
 		t.Fatalf("the startAt attribute is not preserved: %v", got)
 	}
@@ -734,5 +734,353 @@ func TestGetShapeTextRuns(t *testing.T) {
 	// and before the second run
 	if paragraph[0].Run.Text != "Line 1" || paragraph[2].Run.Text != "Line 2" {
 		t.Fatalf("the text of the runs is not preserved: %+v", paragraph)
+	}
+}
+
+// TestSetShapeTextRuns checks that SetShapeTextRuns sets the paragraphs of
+// the shape from the text runs (the same model GetShapeTextRuns returns):
+// the runs, the line breaks and the fields are placed in the order of the
+// text runs, the run properties (the formatting) of each element are set on
+// it, the body properties and the list style of the text body are kept, and
+// the document order of the children is preserved on save and on the next
+// load.
+func TestSetShapeTextRuns(t *testing.T) {
+	f := NewFile()
+	defer f.Close()
+	slideID := f.GetSlideList()[0]
+	titleID := titleShapeID(t, f, slideID)
+
+	if err := f.SetShapeTextRuns(slideID, 999, nil); !errors.As(err, new(ErrShapeNotExist)) {
+		t.Fatalf("expected ErrShapeNotExist, got %v", err)
+	}
+	if err := f.SetShapeTextRuns(999, titleID, nil); !errors.As(err, new(ErrSlideNotExist)) {
+		t.Fatalf("expected ErrSlideNotExist, got %v", err)
+	}
+	if err := f.SetShapeTextRuns(slideID, titleID, [][]TextRun{
+		{{Kind: TextRunKind(42), Run: DecodeRuns{Text: "bad"}}},
+	}); !errors.Is(err, ErrTextRunKindInvalid) {
+		t.Fatalf("expected ErrTextRunKindInvalid, got %v", err)
+	}
+
+	// the text body with the body properties and the list style: both are
+	// kept by SetShapeTextRuns
+	anchor := "ctr"
+	if err := f.SetShapeTextBody(slideID, titleID, DecodeTextBody{
+		BodyProperties: &DecodeBodyProperties{Anchor: &anchor},
+		ListStyle:      &struct{}{},
+		Paragraph:      []DecodeParagraph{{Runs: []DecodeRuns{{Text: "old"}}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	bold := 1
+	paragraphs := [][]TextRun{
+		{
+			{Kind: TextRunText, Run: DecodeRuns{RunProperties: &DecodeRunProperties{Bold: &bold}, Text: "Bold "}},
+			{Kind: TextRunText, Run: DecodeRuns{Text: "plain"}},
+			{Kind: TextRunBreak, Break: DecodeBr{}},
+			{Kind: TextRunField, Field: DecodeField{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "4"}},
+			{Kind: TextRunText, Run: DecodeRuns{Text: "Line 2"}},
+		},
+		{
+			{Kind: TextRunText, Run: DecodeRuns{Text: "Second"}},
+		},
+	}
+	if err := f.SetShapeTextRuns(slideID, titleID, paragraphs); err != nil {
+		t.Fatal(err)
+	}
+
+	// the text runs of the shape: the paragraphs with the children in the
+	// order of the text runs
+	runs, err := f.GetShapeTextRuns(slideID, titleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 {
+		t.Fatalf("the number of the paragraphs = %d, want 2: %+v", len(runs), runs)
+	}
+	wantKinds := []TextRunKind{TextRunText, TextRunText, TextRunBreak, TextRunField, TextRunText}
+	for i, run := range runs[0] {
+		if run.Kind != wantKinds[i] {
+			t.Fatalf("the kind of the text run %d = %d, want %d: %+v", i, run.Kind, wantKinds[i], runs[0])
+		}
+	}
+	// the run properties (the formatting) of the run are set on it
+	if runs[0][0].Run.RunProperties == nil ||
+		runs[0][0].Run.RunProperties.Bold == nil || *runs[0][0].Run.RunProperties.Bold != 1 {
+		t.Fatalf("the run properties of the first run are not set: %+v", runs[0][0].Run.RunProperties)
+	}
+	if runs[0][3].Field.Type != FieldSlideNumber ||
+		runs[0][3].Field.ID != "{00000000-0000-0000-0000-000000000001}" || runs[0][3].Field.Text != "4" {
+		t.Fatalf("the field is not set: %+v", runs[0][3].Field)
+	}
+	if len(runs[1]) != 1 || runs[1][0].Run.Text != "Second" {
+		t.Fatalf("the second paragraph is not set: %+v", runs[1])
+	}
+
+	// the flat text of the shape: the runs are joined without the separator,
+	// the line break and the boundary between the paragraphs are the line
+	// break ("\n"), the field is the cached value of the field
+	text, err := f.GetShapeText(slideID, titleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "Bold plain\n4Line 2\nSecond" {
+		t.Fatalf("GetShapeText = %q, want %q", text, "Bold plain\n4Line 2\nSecond")
+	}
+
+	// the body properties and the list style of the text body are kept
+	shapes, err := f.GetShapes(slideID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range shapes {
+		if shapes[i].NonVisualShapeProperties == nil ||
+			shapes[i].NonVisualShapeProperties.CommonNonVisualProperties == nil ||
+			shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID != titleID {
+			continue
+		}
+		body := shapes[i].TextBody
+		if body == nil {
+			t.Fatal("the text body was not kept")
+		}
+		if body.BodyProperties == nil ||
+			body.BodyProperties.Anchor == nil || *body.BodyProperties.Anchor != "ctr" {
+			t.Fatalf("the body properties are not kept: %+v", body.BodyProperties)
+		}
+		if body.ListStyle == nil {
+			t.Fatal("the list style is not kept")
+		}
+	}
+
+	// the document order is preserved on save: the line break is placed
+	// between the run and the field in the slide XML
+	out := filepath.Join(t.TempDir(), "textruns.pptx")
+	if err := f.SaveAs(out); err != nil {
+		t.Fatal(err)
+	}
+	slideXML := string(readZipPart(t, out, "ppt/slides/slide1.xml"))
+	if !strings.Contains(slideXML, "plain</a:t></a:r><a:br/><a:fld") {
+		t.Fatalf("the line break is not placed between the run and the field in the slide XML:\n%s", slideXML)
+	}
+
+	f2, err := OpenFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f2.Close()
+
+	// the text runs are preserved on the next load
+	runs2, err := f2.GetShapeTextRuns(slideID, titleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs2) != 2 {
+		t.Fatalf("the number of the paragraphs after load = %d, want 2: %+v", len(runs2), runs2)
+	}
+	for i, run := range runs2[0] {
+		if run.Kind != wantKinds[i] {
+			t.Fatalf("the kind of the text run %d after load = %d, want %d: %+v", i, run.Kind, wantKinds[i], runs2[0])
+		}
+	}
+	// the text of the shape is preserved on the next load, and the text runs
+	// read back are accepted by SetShapeTextRuns (the round trip)
+	text2, err := f2.GetShapeText(slideID, titleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text2 != text {
+		t.Fatalf("GetShapeText after load = %q, want %q", text2, text)
+	}
+	if err := f2.SetShapeTextRuns(slideID, titleID, runs2); err != nil {
+		t.Fatal(err)
+	}
+	text3, err := f2.GetShapeText(slideID, titleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text3 != text {
+		t.Fatalf("GetShapeText after the round trip = %q, want %q", text3, text)
+	}
+}
+
+// TestSetShapeTextRunsNewShape checks that SetShapeTextRuns creates the text
+// body of the shape without the text body (the empty body properties and the
+// list style, the same as SetShapeText).
+func TestSetShapeTextRunsNewShape(t *testing.T) {
+	f := NewFile()
+	defer f.Close()
+	slideID := f.GetSlideList()[0]
+
+	shapeID, err := f.CreateShape(slideID, DecodeShapeProperties{}, DecodeTextBody{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.SetShapeTextRuns(slideID, shapeID, [][]TextRun{
+		{{Kind: TextRunText, Run: DecodeRuns{Text: "Hello"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	text, err := f.GetShapeText(slideID, shapeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "Hello" {
+		t.Fatalf("GetShapeText = %q, want %q", text, "Hello")
+	}
+}
+
+// TestScenarioAppendRun appends a run to the existing text runs of the shape
+// (the read-modify-write cycle): the plain text, the middle insertion, the
+// new paragraph, the shape without the text body, the shape of the loaded
+// presentation and the repeated appends.
+func TestScenarioAppendRun(t *testing.T) {
+	f := NewFile()
+	defer f.Close()
+	slideID := f.GetSlideList()[0]
+	titleID := titleShapeID(t, f, slideID)
+
+	appendToLastParagraph := func(shapeID int, extra ...TextRun) {
+		t.Helper()
+		runs, err := f.GetShapeTextRuns(slideID, shapeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) == 0 {
+			runs = [][]TextRun{nil}
+		}
+		runs[len(runs)-1] = append(runs[len(runs)-1], extra...)
+		if err := f.SetShapeTextRuns(slideID, shapeID, runs); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// the plain text: append the run to the paragraph
+	if err := f.SetShapeText(slideID, titleID, "Hello"); err != nil {
+		t.Fatal(err)
+	}
+	appendToLastParagraph(titleID, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: " World"}})
+	if text, err := f.GetShapeText(slideID, titleID); err != nil {
+		t.Fatal(err)
+	} else if text != "Hello World" {
+		t.Fatalf("the appended text = %q, want %q", text, "Hello World")
+	}
+
+	// the middle insertion: the run is inserted between the existing runs
+	if err := f.SetShapeTextRuns(slideID, titleID, [][]TextRun{
+		{
+			{Kind: TextRunText, Run: DecodeRuns{Text: "Hello"}},
+			{Kind: TextRunText, Run: DecodeRuns{Text: " Mid"}},
+			{Kind: TextRunText, Run: DecodeRuns{Text: " World"}},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := f.GetShapeText(slideID, titleID); err != nil {
+		t.Fatal(err)
+	} else if text != "Hello Mid World" {
+		t.Fatalf("the inserted text = %q, want %q", text, "Hello Mid World")
+	}
+
+	// the new paragraph: the paragraph is appended to the text body
+	runs, err := f.GetShapeTextRuns(slideID, titleID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs = append(runs, []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: "Second"}}})
+	if err := f.SetShapeTextRuns(slideID, titleID, runs); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := f.GetShapeText(slideID, titleID); err != nil {
+		t.Fatal(err)
+	} else if text != "Hello Mid World\nSecond" {
+		t.Fatalf("the appended paragraph text = %q, want %q", text, "Hello Mid World\nSecond")
+	}
+
+	// the shape without the text body: the text body is created by the append
+	shapeID, err := f.CreateShape(slideID, DecodeShapeProperties{}, DecodeTextBody{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	appendToLastParagraph(shapeID, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: "A"}})
+	appendToLastParagraph(shapeID, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: "B"}})
+	if text, err := f.GetShapeText(slideID, shapeID); err != nil {
+		t.Fatal(err)
+	} else if text != "AB" {
+		t.Fatalf("the repeated appends = %q, want %q", text, "AB")
+	}
+
+	// the shape of the loaded presentation: the append keeps the document
+	// order of the existing children (the run, the line break, the run)
+	f2, err := OpenFile(filepath.Join("test", "textbreak.pptx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f2.Close()
+	var slide2, targetID int
+	for _, slide := range f2.GetSlideList() {
+		shapes, err := f2.GetShapes(slide)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range shapes {
+			body := shapes[i].TextBody
+			if body == nil || shapes[i].NonVisualShapeProperties == nil ||
+				shapes[i].NonVisualShapeProperties.CommonNonVisualProperties == nil {
+				continue
+			}
+			for j := range body.Paragraph {
+				para := &body.Paragraph[j]
+				if len(para.Runs) == 2 && len(para.Breaks) == 1 &&
+					para.Runs[0].Text == "Line one" && para.Runs[1].Text == "Line two" {
+					slide2 = slide
+					targetID = shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID
+				}
+			}
+		}
+	}
+	if targetID == 0 {
+		t.Fatal("the target shape of the fixture was not found")
+	}
+	runs3, err := f2.GetShapeTextRuns(slide2, targetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	textBefore, err := f2.GetShapeText(slide2, targetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs3[len(runs3)-1] = append(runs3[len(runs3)-1],
+		TextRun{Kind: TextRunText, Run: DecodeRuns{Text: " +appended"}})
+	if err := f2.SetShapeTextRuns(slide2, targetID, runs3); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "append.pptx")
+	if err := f2.SaveAs(out); err != nil {
+		t.Fatal(err)
+	}
+	f3, err := OpenFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f3.Close()
+	// the append is added to the end of the last paragraph: the text is the
+	// previous text with the appended text
+	if text, err := f3.GetShapeText(slide2, targetID); err != nil {
+		t.Fatal(err)
+	} else if text != textBefore+" +appended" {
+		t.Fatalf("the loaded presentation append = %q, want %q", text, textBefore+" +appended")
+	}
+	slidePart, ok := f2.getSlideXMLPath(slide2)
+	if !ok {
+		t.Fatal("the slide part path of the fixture was not found")
+	}
+	slideXML := string(readZipPart(t, out, slidePart))
+	// the document order of the first paragraph is preserved: the run, the
+	// line break, the run
+	if !strings.Contains(slideXML, "Line one</a:t></a:r><a:br/><a:r><a:t>Line two") {
+		t.Fatalf("the document order is broken in the slide XML:\n%s", slideXML)
 	}
 }

@@ -220,12 +220,15 @@ func moveShapeOrderEntry(shapeOrder []ShapeOrder, sourceID, targetID int) ([]Sha
 // commonSlideDataUnsupportedElement checks the raw bytes of the common slide
 // data of the slide layout or the slide master part for the elements that are
 // not modeled by the layout and the master round trip (the shape tree must
-// contain the p:sp shapes only, the markup compatibility element is not
-// allowed in the common slide data). It returns the name of the unsupported
-// element.
+// contain the p:sp shapes only, the override color mapping and the markup
+// compatibility element are not allowed in the common slide data). The custom
+// data list, the controls and the extension list of the common slide data and
+// the custom data list of the non-visual properties of the shapes are
+// modeled (the raw content is preserved), so they do not block the
+// modification. It returns the name of the unsupported element.
 func commonSlideDataUnsupportedElement(raw []byte) string {
 	for _, element := range []string{
-		":grpSp>", ":custDataLst", ":controls", ":overrideClrMapping",
+		":grpSp>", ":overrideClrMapping",
 	} {
 		if bytes.Contains(raw, []byte(element)) {
 			return strings.TrimPrefix(element, ":")

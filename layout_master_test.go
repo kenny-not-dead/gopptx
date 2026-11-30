@@ -748,7 +748,7 @@ func TestMasterTextStyles(t *testing.T) {
 		},
 		BodyStyle: &DecodeTextStyle{
 			Lvl1: &DecodeParagraphProperties{
-				BuChar: &DecodeBulletChar{Char: "•"},
+				BulletCharacter: &DecodeBulletCharacter{Char: "•"},
 			},
 		},
 	}
@@ -762,8 +762,8 @@ func TestMasterTextStyles(t *testing.T) {
 	if got == nil || got.TitleStyle == nil || got.TitleStyle.Lvl1 == nil ||
 		got.TitleStyle.Lvl1.DefRunProperties == nil ||
 		got.TitleStyle.Lvl1.DefRunProperties.Size == nil || *got.TitleStyle.Lvl1.DefRunProperties.Size != size ||
-		got.BodyStyle == nil || got.BodyStyle.Lvl1 == nil || got.BodyStyle.Lvl1.BuChar == nil ||
-		got.BodyStyle.Lvl1.BuChar.Char != "•" {
+		got.BodyStyle == nil || got.BodyStyle.Lvl1 == nil || got.BodyStyle.Lvl1.BulletCharacter == nil ||
+		got.BodyStyle.Lvl1.BulletCharacter.Char != "•" {
 		t.Fatalf("GetSlideMasterTextStyles after the set = %+v", got)
 	}
 
@@ -847,25 +847,75 @@ func TestMasterHeaderFooterPreserved(t *testing.T) {
 	}
 }
 
-// TestMasterTransitionGuard checks that the modification of the slide master
-// with the transition element returns the ErrSlideMasterUnsupported error
-// (the attributes of the transition element are not modeled by the master
-// round trip, the same as in the slide layout round trip).
-func TestMasterTransitionGuard(t *testing.T) {
+// TestMasterTransitionRoundTrip checks that the transition element of the
+// slide master (the attributes and the child element) is preserved on the
+// master modification and the save: the transition is modeled (the
+// attributes and the raw content of the children), so the master with the
+// transition element is modifiable.
+func TestMasterTransitionRoundTrip(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	// the template master has no transition element: it is injected
+	// the template master has no transition element: it is injected (after
+	// the sldLayoutIdLst, the schema order of the slide master), with the
+	// attributes and the child element
+	const transition = `<p:transition spd="med" advClick="0" advTm="2500"><p:fade/></p:transition>`
 	orig := string(f.readBytes(slideMasterTestPath))
 	withTransition := strings.Replace(orig, "</p:sldMaster>",
-		`<p:transition spd="med"/></p:sldMaster>`, 1)
+		transition+`</p:sldMaster>`, 1)
 	f.Pkg.Store(slideMasterTestPath, []byte(withTransition))
 
-	if _, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{}, DecodeTextBody{}); !errors.As(err, new(ErrSlideMasterUnsupported)) {
-		t.Fatalf("expected ErrSlideMasterUnsupported, got %v", err)
+	if _, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{}, DecodeTextBody{}); err != nil {
+		t.Fatal(err)
 	}
-	if err := f.SetSlideMasterBackground(slideMasterTestID, DecodeBackground{}); !errors.As(err, new(ErrSlideMasterUnsupported)) {
-		t.Fatalf("expected ErrSlideMasterUnsupported, got %v", err)
+	out := filepath.Join(t.TempDir(), "master_transition.pptx")
+	if err := f.SaveAs(out); err != nil {
+		t.Fatal(err)
+	}
+	master := string(readZipPart(t, out, slideMasterTestPath))
+	if !strings.Contains(master, transition) {
+		t.Fatalf("the transition element is lost after the master modification:\n%s", master)
+	}
+}
+
+// TestLayoutTransitionTimingRoundTrip checks that the transition, the
+// timing, the custom data list and the controls of the common slide data of
+// the slide layout are preserved on the layout modification and the save:
+// they are modeled (the transition by the attributes and the raw content of
+// the children, the other elements by the raw content), so the layout with
+// such elements is modifiable.
+func TestLayoutTransitionTimingRoundTrip(t *testing.T) {
+	f := NewFile()
+	defer f.Close()
+
+	const (
+		transition = `<p:transition spd="slow" advClick="1" advTm="5000"><p:push/></p:transition>`
+		timing     = `<p:timing><p:tnLst><p:par><p:cTn id="1" dur="indefinite" fill="hold"/></p:par></p:tnLst></p:timing>`
+		custData   = `<p:custDataLst><p:custData name="app"><a:val val="7"/></p:custData></p:custDataLst>`
+		controls   = `<p:controls><p:oleObj spid="1" id="1"/></p:controls>`
+	)
+	// the template layout has none of the elements: they are injected (the
+	// custDataLst and the controls inside the cSld, the transition and the
+	// timing after the cSld, the schema order of the slide layout)
+	orig := string(f.readBytes(layoutTestPath))
+	modified := strings.Replace(orig, "</p:cSld>",
+		custData+controls+`</p:cSld>`, 1)
+	modified = strings.Replace(modified, "</p:sldLayout>",
+		transition+timing+`</p:sldLayout>`, 1)
+	f.Pkg.Store(layoutTestPath, []byte(modified))
+
+	if _, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{}, DecodeTextBody{}); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "layout_transition.pptx")
+	if err := f.SaveAs(out); err != nil {
+		t.Fatal(err)
+	}
+	layout := string(readZipPart(t, out, layoutTestPath))
+	for _, want := range []string{transition, timing, custData, controls} {
+		if !strings.Contains(layout, want) {
+			t.Fatalf("the element is lost after the layout modification:\nwant %q in:\n%s", want, layout)
+		}
 	}
 }
 

@@ -25,8 +25,11 @@ type Slide struct {
 	XMLNSMC                string            `xml:"xmlns:mc,attr"`
 	CommonSlideData        SlideData         `xml:"p:cSld"`
 	ColorMapOverride       *ColorMapOverride `xml:"p:clrMapOvr,omitempty"`
+	Transition             *SlideTransition  `xml:"p:transition,omitempty"`
+	Timing                 *innerXML         `xml:"p:timing,omitempty"`
 	AlternateContent       *alternateContent `xml:"mc:AlternateContent"`
 	DecodeAlternateContent *innerXML         `xml:"http://schemas.openxmlformats.org/markup-compatibility/2006 AlternateContent"`
+	ExtLst                 *ExtLst           `xml:"p:extLst,omitempty"`
 }
 
 // slideLayoutPart mirrors the Slide struct for the serialize of the slide
@@ -43,6 +46,8 @@ type slideLayoutPart struct {
 	XMLNSMC          string            `xml:"xmlns:mc,attr"`
 	CommonSlideData  SlideData         `xml:"p:cSld"`
 	ColorMapOverride *ColorMapOverride `xml:"p:clrMapOvr,omitempty"`
+	Transition       *SlideTransition  `xml:"p:transition,omitempty"`
+	Timing           *innerXML         `xml:"p:timing,omitempty"`
 	AlternateContent *alternateContent `xml:"mc:AlternateContent"`
 	ExtLst           *innerXML         `xml:"p:extLst,omitempty"`
 }
@@ -63,7 +68,7 @@ type slideMasterPart struct {
 	CommonSlideData   SlideData           `xml:"p:cSld"`
 	ColorMap          *DecodeColorMap     `xml:"p:clrMap"`
 	SlideLayoutIDList *innerXML           `xml:"p:sldLayoutIdLst"`
-	Transition        *innerXML           `xml:"p:transition"`
+	Transition        *SlideTransition    `xml:"p:transition"`
 	Timing            *innerXML           `xml:"p:timing"`
 	HeaderFooter      *decodeHeaderFooter `xml:"p:hf"`
 	TextStyles        *textStylesPart     `xml:"p:txStyles"`
@@ -73,22 +78,31 @@ type slideMasterPart struct {
 type SlideData struct {
 	// Name is the name attribute of the common slide data (p:cSld) element
 	// (the name of the layout for the slide layout parts).
-	Name       string    `xml:"name,attr,omitempty"`
-	Background *bg       `xml:"p:bg,omitempty"`
-	ShapeTree  ShapeTree `xml:"p:spTree"`
-	ExtLst     *ExtLst   `xml:"p:extLst,omitempty"`
+	Name        string    `xml:"name,attr,omitempty"`
+	Background  *bg       `xml:"p:bg,omitempty"`
+	ShapeTree   ShapeTree `xml:"p:spTree"`
+	CustDataLst *innerXML `xml:"p:custDataLst,omitempty"`
+	Controls    *innerXML `xml:"p:controls,omitempty"`
+	ExtLst      *ExtLst   `xml:"p:extLst,omitempty"`
 }
 
 // bg defines the slide background (p:bg) element of the common slide data.
 type bg struct {
 	BGProperties *bgProperties `xml:"p:bgPr,omitempty"`
+	BGRef        *BGRef        `xml:"p:bgRef,omitempty"`
 }
 
 // bgProperties defines the background properties (p:bgPr) element.
 type bgProperties struct {
-	NoFill     *noFill    `xml:"a:noFill,omitempty"`
-	SolidFill  *SolidFill `xml:"a:solidFill,omitempty"`
-	EffectList *struct{}  `xml:"a:effectLst,omitempty"`
+	NoFill        *NoFill        `xml:"a:noFill,omitempty"`
+	SolidFill     *SolidFill     `xml:"a:solidFill,omitempty"`
+	GradientFill  *GradientFill  `xml:"a:gradFill,omitempty"`
+	BlipFill      *innerXML      `xml:"a:blipFill,omitempty"`
+	PatternedFill *PatternedFill `xml:"a:pattFill,omitempty"`
+	GroupFill     *innerXML      `xml:"a:grpFill,omitempty"`
+	EffectList    *innerXML      `xml:"a:effectLst,omitempty"`
+	EffectDag     *innerXML      `xml:"a:effectDag,omitempty"`
+	ExtLst        *innerXML      `xml:"a:extLst,omitempty"`
 }
 
 // shapeTreeChildKind is the kind of a child of the slide shape tree.
@@ -253,11 +267,15 @@ type Xfrm struct {
 	Extents      *Extents `xml:"a:ext"`
 	ChildOffset  *Offset  `xml:"a:chOff"`
 	ChildExtents *Extents `xml:"a:chExt"`
+	Rot          *int     `xml:"rot,attr,omitempty"`
+	FlipH        *int     `xml:"flipH,attr,omitempty"`
+	FlipV        *int     `xml:"flipV,attr,omitempty"`
 }
 
 type Shape struct {
 	NonVisualShapeProperties *NonVisualShapeProperties `xml:"p:nvSpPr"`
 	ShapeProperties          *ShapeProperties          `xml:"p:spPr"`
+	Style                    *innerXML                 `xml:"p:style,omitempty"`
 	TextBody                 *TextBody                 `xml:"p:txBody,omitempty"`
 }
 
@@ -268,7 +286,9 @@ type NonVisualShapeProperties struct {
 }
 
 type NonVisualProperties struct {
-	Ph *Ph `xml:"p:ph,omitempty"`
+	Ph          *Ph       `xml:"p:ph,omitempty"`
+	CustDataLst *innerXML `xml:"p:custDataLst,omitempty"`
+	ExtLst      *innerXML `xml:"p:extLst,omitempty"`
 }
 
 // Picture defines a picture shape (p:pic) in the slide shape tree.
@@ -378,10 +398,18 @@ type ShapeProperties struct {
 	Xfrm           *Xfrm           `xml:"a:xfrm"`
 	CustomGeometry *innerXML       `xml:"a:custGeom,omitempty"`
 	PresetGeometry *PresetGeometry `xml:"a:prstGeom,omitempty"`
-	NoFill         *noFill         `xml:"a:noFill,omitempty"`
+	NoFill         *NoFill         `xml:"a:noFill,omitempty"`
 	SolidFill      *SolidFill      `xml:"a:solidFill,omitempty"`
+	GradientFill   *GradientFill   `xml:"a:gradFill,omitempty"`
+	BlipFill       *innerXML       `xml:"a:blipFill,omitempty"`
+	PatternedFill  *PatternedFill  `xml:"a:pattFill,omitempty"`
+	GroupFill      *innerXML       `xml:"a:grpFill,omitempty"`
 	Ln             *Line           `xml:"a:ln,omitempty"`
 	EffectList     *innerXML       `xml:"a:effectLst,omitempty"`
+	EffectDag      *innerXML       `xml:"a:effectDag,omitempty"`
+	Scene3D        *innerXML       `xml:"a:scene3d,omitempty"`
+	Shape3D        *innerXML       `xml:"a:sp3d,omitempty"`
+	ExtLst         *innerXML       `xml:"a:extLst,omitempty"`
 }
 
 type PresetGeometry struct {
@@ -389,11 +417,107 @@ type PresetGeometry struct {
 	AdjustValueList *AdjustValueList `xml:"a:avLst"`
 }
 
+// PresetTextWarp defines the preset text warp (a:prstTxWarp) element of the
+// text body properties: the text effect (the curved or the arched text).
+// The prst attribute is the preset of the warp (ST_TextShapePreset, for
+// example "textArchForwards" or "textCircle"), and the adjust value list is
+// the adjustments of the warp.
+type PresetTextWarp struct {
+	Preset          string           `xml:"prst,attr"`
+	AdjustValueList *AdjustValueList `xml:"a:avLst"`
+}
+
+// UnderlineLine defines the underline line (a:uLn) element of the run
+// properties: the underline line of the text with the width (the w
+// attribute, in EMU), the cap (the cap attribute: "flat", "rnd" or "sq") and
+// the compound line style (the cmpd attribute: "sng", "dbl" or "thick"). The
+// fill of the underline line is preserved as-is (the raw content of the
+// element).
+type UnderlineLine struct {
+	Width    *int    `xml:"w,attr,omitempty"`
+	Cap      *string `xml:"cap,attr,omitempty"`
+	Compound *string `xml:"cmpd,attr,omitempty"`
+	Raw      string  `xml:",innerxml"`
+}
+
+// BGRef defines the background style reference (p:bgRef) element of the
+// slide background: the background of the slide is the background style of
+// the theme by the index (the idx attribute), the scheme color of the style
+// is preserved as-is (the raw content of the element).
+type BGRef struct {
+	Idx int    `xml:"idx,attr"`
+	Raw string `xml:",innerxml"`
+}
+
+// GradientFill defines the gradient fill (a:gradFill) element. The
+// rotWithShape, the flip and the path attributes of the element, the stops
+// of the gradient and the shape of the gradient are preserved as-is (the
+// raw content of the element).
+type GradientFill struct {
+	RotWithShape *int    `xml:"rotWithShape,attr,omitempty"`
+	Flip         *string `xml:"flip,attr,omitempty"`
+	Path         *string `xml:"path,attr,omitempty"`
+	Raw          string  `xml:",innerxml"`
+}
+
+// PatternedFill defines the patterned fill (a:pattFill) element. The prst
+// attribute is the preset of the pattern (ST_PresetPatternValue, for
+// example "lt5Diag" or "darkGrid"), the foreground and the background color
+// of the pattern are preserved as-is (the raw content of the element).
+type PatternedFill struct {
+	Prst *string `xml:"prst,attr,omitempty"`
+	Raw  string  `xml:",innerxml"`
+}
+
+// SlideTransition defines the slide transition (p:transition) element. The
+// spd attribute is the speed of the transition ("slow", "med" or "fast"),
+// the advClick attribute is the advance of the slide on a click (0 or 1),
+// the advTm attribute is the advance of the slide after a time (in
+// milliseconds). The transition effect (the p:fade or the p:push element,
+// the sound) is preserved as-is (the raw content of the element).
+type SlideTransition struct {
+	Speed          *string `xml:"spd,attr,omitempty"`
+	AdvanceOnClick *int    `xml:"advClick,attr,omitempty"`
+	AdvanceTimeMs  *int    `xml:"advTm,attr,omitempty"`
+	Raw            string  `xml:",innerxml"`
+}
+
+// Line defines the line (a:ln) element of the shape properties. The fill of
+// the line, the dash style, the join of the line (the round, the bevel or
+// the miter element, exactly one) and the ends of the line (the arrows) are
+// in the order of the schema, the colors that are not the srgb color are
+// preserved as-is (the raw content of the element).
 type Line struct {
-	Width      *int        `xml:"w,attr,omitempty"`
-	NoFill     *noFill     `xml:"a:noFill,omitempty"`
-	SolidFill  *SolidFill  `xml:"a:solidFill,omitempty"`
-	PresetDash *PresetDash `xml:"a:prstDash,omitempty"`
+	Width         *int           `xml:"w,attr,omitempty"`
+	Cap           *string        `xml:"cap,attr,omitempty"`
+	Compound      *string        `xml:"cmpd,attr,omitempty"`
+	Align         *string        `xml:"algn,attr,omitempty"`
+	NoFill        *NoFill        `xml:"a:noFill,omitempty"`
+	SolidFill     *SolidFill     `xml:"a:solidFill,omitempty"`
+	GradientFill  *GradientFill  `xml:"a:gradFill,omitempty"`
+	PatternedFill *PatternedFill `xml:"a:pattFill,omitempty"`
+	GroupFill     *innerXML      `xml:"a:grpFill,omitempty"`
+	PresetDash    *PresetDash    `xml:"a:prstDash,omitempty"`
+	CustDash      *innerXML      `xml:"a:custDash,omitempty"`
+	Round         *struct{}      `xml:"a:round,omitempty"`
+	Bevel         *struct{}      `xml:"a:bevel,omitempty"`
+	Miter         *struct{}      `xml:"a:miter,omitempty"`
+	HeadEnd       *LineEnd       `xml:"a:headEnd,omitempty"`
+	TailEnd       *LineEnd       `xml:"a:tailEnd,omitempty"`
+	ExtLst        *innerXML      `xml:"a:extLst,omitempty"`
+}
+
+// LineEnd defines the headEnd or the tailEnd element of the line: the end of
+// the line (the arrow). The type is the shape of the arrow (ST_LineEndType:
+// "none", "triangle", "stealth", "diamond", "oval" or "arrow"), the w and
+// the len attributes are the width and the length of the arrow ("sm", "med"
+// or "lg"), and the adj attribute is the adjustment of the arrow (in
+// thousandths of a percent, ST_FixedPercentage).
+type LineEnd struct {
+	Type string  `xml:"type,attr"`
+	W    *string `xml:"w,attr,omitempty"`
+	Len  *string `xml:"len,attr,omitempty"`
+	Adj  *int    `xml:"adj,attr,omitempty"`
 }
 
 // PresetDash defines the preset dash style (a:prstDash) element of the line.
@@ -408,24 +532,57 @@ type TextBody struct {
 }
 
 type BodyProperties struct {
-	AnchorCtr        *int         `xml:"anchorCtr,attr,omitempty"`
-	Anchor           *string      `xml:"anchor,attr,omitempty"`
-	BIns             *int         `xml:"bIns,attr,omitempty"`
-	LIns             *int         `xml:"lIns,attr,omitempty"`
-	SpcFirstLastPara *int         `xml:"spcFirstLastPara,attr,omitempty"`
-	RIns             *int         `xml:"rIns,attr,omitempty"`
-	Wrap             *string      `xml:"wrap,attr,omitempty"`
-	TIns             *int         `xml:"tIns,attr,omitempty"`
-	NormAutofit      *NormAutofit `xml:"a:normAutofit,omitempty"`
-	SpAutoFit        *struct{}    `xml:"a:spAutoFit,omitempty"`
-	NoAutofit        *NoAutofit   `xml:"a:noAutofit,omitempty"`
+	AnchorCtr        *int            `xml:"anchorCtr,attr,omitempty"`
+	Anchor           *string         `xml:"anchor,attr,omitempty"`
+	BIns             *int            `xml:"bIns,attr,omitempty"`
+	LIns             *int            `xml:"lIns,attr,omitempty"`
+	SpcFirstLastPara *int            `xml:"spcFirstLastPara,attr,omitempty"`
+	RIns             *int            `xml:"rIns,attr,omitempty"`
+	Wrap             *string         `xml:"wrap,attr,omitempty"`
+	TIns             *int            `xml:"tIns,attr,omitempty"`
+	Rot              *int            `xml:"rot,attr,omitempty"`
+	Vert             *string         `xml:"vert,attr,omitempty"`
+	NumCol           *int            `xml:"numCol,attr,omitempty"`
+	SpcCol           *int            `xml:"spcCol,attr,omitempty"`
+	RTL              *int            `xml:"rtl,attr,omitempty"`
+	FontAlgn         *string         `xml:"fontAlgn,attr,omitempty"`
+	Upright          *int            `xml:"upright,attr,omitempty"`
+	CompatLnSpc      *int            `xml:"compatLnSpc,attr,omitempty"`
+	ForceAA          *int            `xml:"forceAA,attr,omitempty"`
+	NlStop           *int            `xml:"nlStop,attr,omitempty"`
+	PresetTextWarp   *PresetTextWarp `xml:"a:prstTxWarp,omitempty"`
+	NormAutofit      *NormAutofit    `xml:"a:normAutofit,omitempty"`
+	SpAutoFit        *struct{}       `xml:"a:spAutoFit,omitempty"`
+	NoAutofit        *NoAutofit      `xml:"a:noAutofit,omitempty"`
+	Scene3D          *innerXML       `xml:"a:scene3d,omitempty"`
+	Shape3D          *innerXML       `xml:"a:sp3d,omitempty"`
+	FlatTx           *struct{}       `xml:"a:flatTx,omitempty"`
+	ExtLst           *innerXML       `xml:"a:extLst,omitempty"`
 }
 
-// NormAutofit defines the normal autofit (a:normAutofit) element of the body
-// properties.
+// NormAutofit defines the normal autofit (a:normAutofit) element of the text
+// body properties: the text is shrunk to fit the shape (the fontScale
+// attribute, in thousandths of a percent), the spacing between the lines is
+// reduced (the lnSpcReduction attribute, in thousandths of a percent), and
+// the spacing before and after the paragraph is reduced (the
+// spcBefReduction and the spcAftReduction attributes, in thousandths of a
+// percent).
 type NormAutofit struct {
-	FontScale            *int `xml:"fontScale,attr,omitempty"`
-	LineSpacingReduction *int `xml:"lnSpcReduction,attr,omitempty"`
+	FontScale              *int  `xml:"fontScale,attr,omitempty"`
+	LineSpacingReduction   *int  `xml:"lnSpcReduction,attr,omitempty"`
+	SpacingBeforeReduction *int  `xml:"spcBefReduction,attr,omitempty"`
+	SpacingAfterReduction  *int  `xml:"spcAftReduction,attr,omitempty"`
+	EastAsian              *Font `xml:"a:ea,omitempty"`
+}
+
+// DecodeNormAutofit directly maps the normAutofit element of the text body
+// properties.
+type DecodeNormAutofit struct {
+	FontScale              *int  `xml:"fontScale,attr,omitempty"`
+	LineSpacingReduction   *int  `xml:"lnSpcReduction,attr,omitempty"`
+	SpacingBeforeReduction *int  `xml:"spcBefReduction,attr,omitempty"`
+	SpacingAfterReduction  *int  `xml:"spcAftReduction,attr,omitempty"`
+	EastAsian              *Font `xml:"ea,omitempty"`
 }
 
 type Paragraph struct {
@@ -525,21 +682,61 @@ type Field struct {
 }
 
 // ParagraphProperties defines the paragraph properties (a:pPr) element of
-// the paragraph.
+// the paragraph. The children are in the order of the schema, the bullet
+// color that is not modeled (the scheme color of the bullet, for example)
+// and the extension list are preserved as-is (the raw content of the
+// element).
 type ParagraphProperties struct {
-	Indent           *int           `xml:"indent,attr,omitempty"`
-	Lvl              *int           `xml:"lvl,attr,omitempty"`
-	MarL             *int           `xml:"marL,attr,omitempty"`
-	RTL              *int           `xml:"rtl,attr,omitempty"`
-	Align            *string        `xml:"algn,attr,omitempty"`
-	LineSpacing      *LineSpacing   `xml:"a:lnSpc,omitempty"`
-	SpacingBefore    *SpacingChange `xml:"a:spcBef,omitempty"`
-	SpacingAfter     *SpacingChange `xml:"a:spcAft,omitempty"`
-	BuFont           *BulletFont    `xml:"a:buFont,omitempty"`
-	BuChar           *BulletChar    `xml:"a:buChar,omitempty"`
-	BuAutoNum        *BulletAutoNum `xml:"a:buAutoNum,omitempty"`
-	BuNone           *struct{}      `xml:"a:buNone,omitempty"`
-	DefRunProperties *RunProperties `xml:"a:defRPr,omitempty"`
+	Indent              *int               `xml:"indent,attr,omitempty"`
+	Lvl                 *int               `xml:"lvl,attr,omitempty"`
+	MarL                *int               `xml:"marL,attr,omitempty"`
+	RTL                 *int               `xml:"rtl,attr,omitempty"`
+	Align               *string            `xml:"algn,attr,omitempty"`
+	DefTabSz            *int               `xml:"defTabSz,attr,omitempty"`
+	EaLnBrk             *int               `xml:"eaLnBrk,attr,omitempty"`
+	FontAlgn            *string            `xml:"fontAlgn,attr,omitempty"`
+	LatinLnBrk          *int               `xml:"latinLnBrk,attr,omitempty"`
+	HangPunct           *int               `xml:"hangPunct,attr,omitempty"`
+	LineSpacing         *LineSpacing       `xml:"a:lnSpc,omitempty"`
+	SpacingBefore       *SpacingChange     `xml:"a:spcBef,omitempty"`
+	SpacingAfter        *SpacingChange     `xml:"a:spcAft,omitempty"`
+	BulletColorFromText *TextNoFillProps   `xml:"a:buClrTx,omitempty"`
+	BulletColor         *innerXML          `xml:"a:buClr,omitempty"`
+	BulletSizeFromText  *TextNoFillProps   `xml:"a:buSzTx,omitempty"`
+	BulletSizePercent   *BulletSizePercent `xml:"a:buSzPct,omitempty"`
+	BulletSizePoints    *BulletSizePoints  `xml:"a:buSzPts,omitempty"`
+	BulletFontFromText  *TextNoFillProps   `xml:"a:buFontTx,omitempty"`
+	BulletFont          *BulletFont        `xml:"a:buFont,omitempty"`
+	BulletNone          *struct{}          `xml:"a:buNone,omitempty"`
+	BulletAutoNumber    *BulletAutoNumber  `xml:"a:buAutoNum,omitempty"`
+	BulletCharacter     *BulletCharacter   `xml:"a:buChar,omitempty"`
+	BulletImage         *innerXML          `xml:"a:buBlip,omitempty"`
+	TabList             *TabList           `xml:"a:tabLst,omitempty"`
+	DefRunProperties    *RunProperties     `xml:"a:defRPr,omitempty"`
+	ExtLst              *innerXML          `xml:"a:extLst,omitempty"`
+}
+
+// TextNoFillProps defines the boolean element of the paragraph properties
+// (the buClrTx, the buSzTx or the buFontTx element) or of the run properties
+// (the uLnTx or the uFillTx element): the property is taken from the text of
+// the paragraph (the value of the text style) when the val attribute (0 or
+// 1) is absent.
+type TextNoFillProps struct {
+	Val *int `xml:"val,attr,omitempty"`
+}
+
+// BulletSizePercent defines the buSzPct element of the paragraph properties:
+// the size of the bullet in a percentage of the font size of the text (the
+// val attribute, in thousandths of a percent, 100000 is the default 100%).
+type BulletSizePercent struct {
+	Val *int `xml:"val,attr,omitempty"`
+}
+
+// BulletSizePoints defines the buSzPts element of the paragraph properties:
+// the size of the bullet in points (the spcPts attribute, in 1/100th of a
+// point).
+type BulletSizePoints struct {
+	Spacing *int `xml:"spcPts,attr,omitempty"`
 }
 
 // BulletFont defines the a:buFont element of the paragraph properties: the
@@ -548,22 +745,43 @@ type BulletFont struct {
 	Typeface string `xml:"typeface,attr,omitempty"`
 }
 
-// BulletChar defines the a:buChar element of the paragraph properties: the
+// BulletCharacter defines the a:buChar element of the paragraph properties: the
 // character used as the bullet.
-type BulletChar struct {
+type BulletCharacter struct {
 	Char string `xml:"char,attr,omitempty"`
 }
 
-// BulletAutoNum defines the a:buAutoNum element of the paragraph properties:
+// BulletAutoNumber defines the a:buAutoNum element of the paragraph properties:
 // the auto numbering of the paragraph (a numbered list). The type is the
 // numbering scheme of the list (ST_TextAutoNumberType), for example
 // "arabicPeriod" (1. 2. 3.), "alphaLcPeriod" (a. b. c.) or "romanUcPeriod"
 // (I. II. III.), the startAt is the number to start the list at. The
 // numbering continues between the paragraphs of the text body that use the
 // same numbering scheme.
-type BulletAutoNum struct {
+type BulletAutoNumber struct {
 	Type    string `xml:"type,attr"`
 	StartAt *int   `xml:"startAt,attr,omitempty"`
+}
+
+// TabStop defines the tab element of the tab list (a:tabLst) of the
+// paragraph properties: the tab stop of the paragraph. The pos attribute is
+// the position of the tab stop (in EMU, from the left margin of the text
+// body), the algn attribute is the alignment of the text at the tab stop
+// ("l", "ctr" or "r"), the led attribute is the leader between the text and
+// the tab stop ("l" (none), "dot", "hyphen", "middleDot" or "underscore"),
+// and the ledSz attribute is the size of the leader (in 1/100th of a
+// point).
+type TabStop struct {
+	Pos   *int    `xml:"pos,attr,omitempty"`
+	Algn  *string `xml:"algn,attr,omitempty"`
+	Led   *string `xml:"led,attr,omitempty"`
+	LedSz *int    `xml:"ledSz,attr,omitempty"`
+}
+
+// TabList defines the tab list (a:tabLst) element of the paragraph
+// properties: the tab stops of the paragraph.
+type TabList struct {
+	Tabs []TabStop `xml:"a:tab"`
 }
 
 // SpacingChange defines the spacing before (a:spcBef) or spacing after
@@ -605,23 +823,54 @@ type Runs struct {
 }
 
 type RunProperties struct {
-	Bold               *int       `xml:"b,attr,omitempty"`
-	Italic             *int       `xml:"i,attr,omitempty"`
-	Lang               string     `xml:"lang,attr,omitempty"`
-	Size               *int       `xml:"sz,attr,omitempty"`
-	Space              *int       `xml:"spc,attr,omitempty"`
-	Strike             string     `xml:"strike,attr,omitempty"`
-	Dirty              *XMLBool   `xml:"dirty,attr,omitempty"`
-	Err                *XMLBool   `xml:"err,attr,omitempty"`
-	SolidFill          *SolidFill `xml:"a:solidFill,omitempty"`
-	Latin              *Font      `xml:"a:latin,omitempty"`
-	EastAsian          *Font      `xml:"a:ea,omitempty"`
-	ComplexScript      *Font      `xml:"a:cs,omitempty"`
-	HyperlinkClick     *Hyperlink `xml:"a:hlinkClick,omitempty"`
-	HyperlinkMouseOver *Hyperlink `xml:"a:hlinkMouseOver,omitempty"`
+	Bold               *int             `xml:"b,attr,omitempty"`
+	Italic             *int             `xml:"i,attr,omitempty"`
+	Lang               string           `xml:"lang,attr,omitempty"`
+	Size               *int             `xml:"sz,attr,omitempty"`
+	Space              *int             `xml:"spc,attr,omitempty"`
+	Strike             string           `xml:"strike,attr,omitempty"`
+	Dirty              *XMLBool         `xml:"dirty,attr,omitempty"`
+	Err                *XMLBool         `xml:"err,attr,omitempty"`
+	Kumimoji           *int             `xml:"kumimoji,attr,omitempty"`
+	Underline          *string          `xml:"u,attr,omitempty"`
+	Kern               *int             `xml:"kern,attr,omitempty"`
+	Cap                *string          `xml:"cap,attr,omitempty"`
+	Baseline           *int             `xml:"baseline,attr,omitempty"`
+	NoProof            *int             `xml:"noProof,attr,omitempty"`
+	SmtClean           *int             `xml:"smtClean,attr,omitempty"`
+	Rtl                *int             `xml:"rtl,attr,omitempty"`
+	NormalizeH         *int             `xml:"normalizeH,attr,omitempty"`
+	Line               *Line            `xml:"a:ln,omitempty"`
+	NoFill             *NoFill          `xml:"a:noFill,omitempty"`
+	SolidFill          *SolidFill       `xml:"a:solidFill,omitempty"`
+	GradientFill       *GradientFill    `xml:"a:gradFill,omitempty"`
+	BlipFill           *innerXML        `xml:"a:blipFill,omitempty"`
+	PatternedFill      *PatternedFill   `xml:"a:pattFill,omitempty"`
+	GroupFill          *innerXML        `xml:"a:grpFill,omitempty"`
+	EffectList         *innerXML        `xml:"a:effectLst,omitempty"`
+	EffectDag          *innerXML        `xml:"a:effectDag,omitempty"`
+	Highlight          *innerXML        `xml:"a:highlight,omitempty"`
+	UnderlineLineTx    *TextNoFillProps `xml:"a:uLnTx,omitempty"`
+	UnderlineLine      *UnderlineLine   `xml:"a:uLn,omitempty"`
+	UnderlineFillTx    *TextNoFillProps `xml:"a:uFillTx,omitempty"`
+	UnderlineFill      *innerXML        `xml:"a:uFill,omitempty"`
+	Latin              *Font            `xml:"a:latin,omitempty"`
+	EastAsian          *Font            `xml:"a:ea,omitempty"`
+	ComplexScript      *Font            `xml:"a:cs,omitempty"`
+	Symbol             *Font            `xml:"a:sym,omitempty"`
+	HyperlinkClick     *Hyperlink       `xml:"a:hlinkClick,omitempty"`
+	HyperlinkMouseOver *Hyperlink       `xml:"a:hlinkMouseOver,omitempty"`
+	RightToLeft        *Font            `xml:"a:rtl,omitempty"`
+	ExtLst             *innerXML        `xml:"a:extLst,omitempty"`
 }
+
+// SolidFill defines the solid fill (a:solidFill) element. The color that is
+// not the srgb color (the scheme color, the hsl color or the system color of
+// a loaded presentation, with the color modifiers) is preserved as-is in the
+// Raw field and is written as-is on save.
 type SolidFill struct {
-	SolidRGBColor *SolidRGBColor `xml:"a:srgbClr"`
+	SolidRGBColor *SolidRGBColor `xml:"a:srgbClr,omitempty"`
+	Raw           string         `xml:",innerxml"`
 }
 
 type decodeSlide struct {
@@ -629,8 +878,11 @@ type decodeSlide struct {
 	XMLName                xml.Name              `xml:"sld"`
 	CommonSlideData        decodeSlideData       `xml:"cSld"`
 	ColorMapOverride       *decodeClrMapOverride `xml:"clrMapOvr,omitempty"`
+	Transition             *SlideTransition      `xml:"transition,omitempty"`
+	Timing                 *innerXML             `xml:"timing,omitempty"`
 	AlternateContent       *alternateContent     `xml:"mc:AlternateContent"`
 	DecodeAlternateContent *innerXML             `xml:"http://schemas.openxmlformats.org/markup-compatibility/2006 AlternateContent"`
+	ExtLst                 *innerXML             `xml:"extLst,omitempty"`
 }
 
 // decodeSlideLayout directly maps the sldLayout element of the slide layout
@@ -639,6 +891,8 @@ type decodeSlideLayout struct {
 	XMLName                xml.Name              `xml:"sldLayout"`
 	CommonSlideData        decodeSlideData       `xml:"cSld"`
 	ColorMapOverride       *decodeClrMapOverride `xml:"clrMapOvr,omitempty"`
+	Transition             *SlideTransition      `xml:"transition,omitempty"`
+	Timing                 *innerXML             `xml:"timing,omitempty"`
 	DecodeAlternateContent *innerXML             `xml:"http://schemas.openxmlformats.org/markup-compatibility/2006 AlternateContent"`
 	ExtLst                 *innerXML             `xml:"extLst,omitempty"`
 }
@@ -654,7 +908,7 @@ type decodeSlideMaster struct {
 	CommonSlideData   decodeSlideData     `xml:"cSld"`
 	ColorMap          *DecodeColorMap     `xml:"clrMap"`
 	SlideLayoutIDList *innerXML           `xml:"sldLayoutIdLst"`
-	Transition        *innerXML           `xml:"transition"`
+	Transition        *SlideTransition    `xml:"transition"`
 	Timing            *innerXML           `xml:"timing"`
 	HeaderFooter      *decodeHeaderFooter `xml:"hf"`
 	TextStyles        *DecodeTextStyles   `xml:"txStyles"`
@@ -725,22 +979,31 @@ type DecodeTextStyles struct {
 }
 
 type decodeSlideData struct {
-	Name       string            `xml:"name,attr,omitempty"`
-	Background *DecodeBackground `xml:"bg,omitempty"`
-	ShapeTree  decodeShapeTree   `xml:"spTree"`
-	ExtLst     *innerXML         `xml:"extLst,omitempty"`
+	Name        string            `xml:"name,attr,omitempty"`
+	Background  *DecodeBackground `xml:"bg,omitempty"`
+	ShapeTree   decodeShapeTree   `xml:"spTree"`
+	CustDataLst *innerXML         `xml:"custDataLst,omitempty"`
+	Controls    *innerXML         `xml:"controls,omitempty"`
+	ExtLst      *innerXML         `xml:"extLst,omitempty"`
 }
 
 // DecodeBackground directly maps the bg element of the slide.
 type DecodeBackground struct {
 	BGProperties *DecodeBGProperties `xml:"bgPr,omitempty"`
+	BGRef        *BGRef              `xml:"bgRef,omitempty"`
 }
 
 // DecodeBGProperties directly maps the bgPr element of the slide background.
 type DecodeBGProperties struct {
-	NoFill     *noFill          `xml:"noFill,omitempty"`
-	SolidFill  *DecodeSolidFill `xml:"solidFill,omitempty"`
-	EffectList *struct{}        `xml:"effectLst,omitempty"`
+	NoFill        *NoFill          `xml:"noFill,omitempty"`
+	SolidFill     *DecodeSolidFill `xml:"solidFill,omitempty"`
+	GradientFill  *GradientFill    `xml:"gradFill,omitempty"`
+	BlipFill      *innerXML        `xml:"blipFill,omitempty"`
+	PatternedFill *PatternedFill   `xml:"pattFill,omitempty"`
+	GroupFill     *innerXML        `xml:"grpFill,omitempty"`
+	EffectList    *innerXML        `xml:"effectLst,omitempty"`
+	EffectDag     *innerXML        `xml:"effectDag,omitempty"`
+	ExtLst        *innerXML        `xml:"extLst,omitempty"`
 }
 
 // decodeShapeTreeChild is a single node of the shape tree in the document
@@ -844,9 +1107,11 @@ type decodeNonVisualGroupShapeProperties struct {
 type CommonNonVisualProperties struct {
 	ID                 int        `xml:"id,attr"`
 	Name               string     `xml:"name,attr"`
+	Descrip            string     `xml:"descr,attr,omitempty"`
+	Hidden             *int       `xml:"hidden,attr,omitempty"`
 	Title              string     `xml:"title,attr,omitempty"`
 	HyperlinkClick     *Hyperlink `xml:"a:hlinkClick,omitempty"`
-	HyperlinkMouseOver *Hyperlink `xml:"a:hlinkMouseOver,omitempty"`
+	HyperlinkMouseOver *Hyperlink `xml:"a:hlinkHover,omitempty"`
 	ExtLst             *ExtLst    `xml:"a:extLst,omitempty"`
 }
 
@@ -860,12 +1125,22 @@ type ExtLst struct {
 type CommonNonVisualGroupShapeProperties struct{}
 
 type decodeNonVisualProperties struct {
-	Ph *Ph `xml:"ph,omitempty"`
+	Ph          *Ph       `xml:"ph,omitempty"`
+	CustDataLst *innerXML `xml:"custDataLst,omitempty"`
+	ExtLst      *innerXML `xml:"extLst,omitempty"`
 }
 
+// Ph directly maps the ph element (the placeholder) of the non-visual
+// properties. The type is the type of the placeholder (ST_PlaceholderType),
+// the orient is the vertical orientation of the placeholder ("horz" or
+// "vert"), the sz is the size of the placeholder (ST_PlaceholderSize:
+// "full", "half" or "quarter"), and the idx is the index of the placeholder
+// of the layout.
 type Ph struct {
-	Idx  *int    `xml:"idx,attr,omitempty"`
-	Type *string `xml:"type,attr,omitempty"`
+	Idx    *int    `xml:"idx,attr,omitempty"`
+	Type   *string `xml:"type,attr,omitempty"`
+	Orient *string `xml:"orient,attr,omitempty"`
+	Sz     *string `xml:"sz,attr,omitempty"`
 }
 
 type decodeGroupShapeProperties struct {
@@ -877,6 +1152,9 @@ type DecodeXfrm struct {
 	Extents      *Extents `xml:"ext"`
 	ChildOffset  *Offset  `xml:"chOff"`
 	ChildExtents *Extents `xml:"chExt"`
+	Rot          *int     `xml:"rot,attr,omitempty"`
+	FlipH        *int     `xml:"flipH,attr,omitempty"`
+	FlipV        *int     `xml:"flipV,attr,omitempty"`
 }
 
 type Offset struct {
@@ -892,6 +1170,7 @@ type Extents struct {
 type decodeShape struct {
 	NonVisualShapeProperties *decodeNonVisualShapeProperties `xml:"nvSpPr"`
 	ShapeProperties          *DecodeShapeProperties          `xml:"spPr"`
+	Style                    *innerXML                       `xml:"style,omitempty"`
 	TextBody                 *DecodeTextBody                 `xml:"txBody,omitempty"`
 }
 
@@ -942,9 +1221,11 @@ type decodeNonVisualConnectorProperties struct {
 type decodeCommonNonVisualProperties struct {
 	ID                 int              `xml:"id,attr"`
 	Name               string           `xml:"name,attr"`
+	Descrip            string           `xml:"descr,attr,omitempty"`
+	Hidden             *int             `xml:"hidden,attr,omitempty"`
 	Title              string           `xml:"title,attr,omitempty"`
 	HyperlinkClick     *DecodeHyperlink `xml:"hlinkClick,omitempty"`
-	HyperlinkMouseOver *DecodeHyperlink `xml:"hlinkMouseOver,omitempty"`
+	HyperlinkMouseOver *DecodeHyperlink `xml:"hlinkHover,omitempty"`
 	ExtLst             *innerXML        `xml:"extLst,omitempty"`
 }
 
@@ -985,20 +1266,38 @@ type DecodeShapeProperties struct {
 	Xfrm           *DecodeXfrm           `xml:"xfrm"`
 	CustomGeometry *innerXML             `xml:"custGeom,omitempty"`
 	PresetGeometry *DecodePresetGeometry `xml:"prstGeom,omitempty"`
-	NoFill         *noFill               `xml:"noFill,omitempty"`
+	NoFill         *NoFill               `xml:"noFill,omitempty"`
 	SolidFill      *DecodeSolidFill      `xml:"solidFill,omitempty"`
+	GradientFill   *GradientFill         `xml:"gradFill,omitempty"`
+	BlipFill       *innerXML             `xml:"blipFill,omitempty"`
+	PatternedFill  *PatternedFill        `xml:"pattFill,omitempty"`
+	GroupFill      *innerXML             `xml:"grpFill,omitempty"`
 	Ln             *DecodeLine           `xml:"ln,omitempty"`
 	EffectList     *innerXML             `xml:"effectLst,omitempty"`
+	EffectDag      *innerXML             `xml:"effectDag,omitempty"`
+	Scene3D        *innerXML             `xml:"scene3d,omitempty"`
+	Shape3D        *innerXML             `xml:"sp3d,omitempty"`
+	ExtLst         *innerXML             `xml:"extLst,omitempty"`
 }
 
-type noFill struct{}
+// NoFill directly maps the noFill element of the shape properties or of the
+// line: the shape or the line has no fill.
+type NoFill struct{}
 
 type DecodePresetGeometry struct {
-	Preset          string           `xml:"prst,attr"`
-	AdjustValueList *AdjustValueList `xml:"avLst"`
+	Preset          string                 `xml:"prst,attr"`
+	AdjustValueList *DecodeAdjustValueList `xml:"avLst"`
 }
 
+// AdjustValueList defines the adjust value list (a:avLst) element: the
+// adjustments of the preset geometry or the preset text warp.
 type AdjustValueList struct {
+	AdjustValues []AdjustValue `xml:"a:gd"`
+}
+
+// DecodeAdjustValueList directly maps the avLst element.
+type DecodeAdjustValueList struct {
+	AdjustValues []AdjustValue `xml:"gd"`
 }
 
 type AdjustValue struct {
@@ -1006,12 +1305,36 @@ type AdjustValue struct {
 	Formula string `xml:"fmla,attr"`
 }
 
-// DecodeLine directly maps the ln element of the shape properties.
+// DecodePresetTextWarp directly maps the prstTxWarp element of the text body
+// properties: the text effect (the curved or the arched text).
+type DecodePresetTextWarp struct {
+	Preset          string                 `xml:"prst,attr"`
+	AdjustValueList *DecodeAdjustValueList `xml:"avLst"`
+}
+
+// DecodeLine directly maps the ln element of the shape properties: the line
+// of the shape. The fill of the line, the dash style, the join of the line
+// (the round, the bevel or the miter element, exactly one) and the ends of
+// the line (the arrows) are in the order of the schema, the colors that are
+// not the srgb color are preserved as-is (the raw content of the element).
 type DecodeLine struct {
-	Width      *int             `xml:"w,attr,omitempty"`
-	NoFill     *noFill          `xml:"noFill,omitempty"`
-	SolidFill  *DecodeSolidFill `xml:"solidFill,omitempty"`
-	PresetDash *PresetDash      `xml:"prstDash,omitempty"`
+	Width         *int             `xml:"w,attr,omitempty"`
+	Cap           *string          `xml:"cap,attr,omitempty"`
+	Compound      *string          `xml:"cmpd,attr,omitempty"`
+	Align         *string          `xml:"algn,attr,omitempty"`
+	NoFill        *NoFill          `xml:"noFill,omitempty"`
+	SolidFill     *DecodeSolidFill `xml:"solidFill,omitempty"`
+	GradientFill  *GradientFill    `xml:"gradFill,omitempty"`
+	PatternedFill *PatternedFill   `xml:"pattFill,omitempty"`
+	GroupFill     *innerXML        `xml:"grpFill,omitempty"`
+	PresetDash    *PresetDash      `xml:"prstDash,omitempty"`
+	CustDash      *innerXML        `xml:"custDash,omitempty"`
+	Round         *struct{}        `xml:"round,omitempty"`
+	Bevel         *struct{}        `xml:"bevel,omitempty"`
+	Miter         *struct{}        `xml:"miter,omitempty"`
+	HeadEnd       *LineEnd         `xml:"headEnd,omitempty"`
+	TailEnd       *LineEnd         `xml:"tailEnd,omitempty"`
+	ExtLst        *innerXML        `xml:"extLst,omitempty"`
 }
 
 type DecodeTextBody struct {
@@ -1021,17 +1344,32 @@ type DecodeTextBody struct {
 }
 
 type DecodeBodyProperties struct {
-	AnchorCtr        *int         `xml:"anchorCtr,attr,omitempty"`
-	Anchor           *string      `xml:"anchor,attr,omitempty"`
-	BIns             *int         `xml:"bIns,attr,omitempty"`
-	LIns             *int         `xml:"lIns,attr,omitempty"`
-	SpcFirstLastPara *int         `xml:"spcFirstLastPara,attr,omitempty"`
-	RIns             *int         `xml:"rIns,attr,omitempty"`
-	Wrap             *string      `xml:"wrap,attr,omitempty"`
-	TIns             *int         `xml:"tIns,attr,omitempty"`
-	NormAutofit      *NormAutofit `xml:"normAutofit,omitempty"`
-	SpAutoFit        *struct{}    `xml:"spAutoFit,omitempty"`
-	NoAutofit        *NoAutofit   `xml:"noAutofit,omitempty"`
+	AnchorCtr        *int                  `xml:"anchorCtr,attr,omitempty"`
+	Anchor           *string               `xml:"anchor,attr,omitempty"`
+	BIns             *int                  `xml:"bIns,attr,omitempty"`
+	LIns             *int                  `xml:"lIns,attr,omitempty"`
+	SpcFirstLastPara *int                  `xml:"spcFirstLastPara,attr,omitempty"`
+	RIns             *int                  `xml:"rIns,attr,omitempty"`
+	Wrap             *string               `xml:"wrap,attr,omitempty"`
+	TIns             *int                  `xml:"tIns,attr,omitempty"`
+	Rot              *int                  `xml:"rot,attr,omitempty"`
+	Vert             *string               `xml:"vert,attr,omitempty"`
+	NumCol           *int                  `xml:"numCol,attr,omitempty"`
+	SpcCol           *int                  `xml:"spcCol,attr,omitempty"`
+	RTL              *int                  `xml:"rtl,attr,omitempty"`
+	FontAlgn         *string               `xml:"fontAlgn,attr,omitempty"`
+	Upright          *int                  `xml:"upright,attr,omitempty"`
+	CompatLnSpc      *int                  `xml:"compatLnSpc,attr,omitempty"`
+	ForceAA          *int                  `xml:"forceAA,attr,omitempty"`
+	NlStop           *int                  `xml:"nlStop,attr,omitempty"`
+	PresetTextWarp   *DecodePresetTextWarp `xml:"prstTxWarp,omitempty"`
+	NormAutofit      *DecodeNormAutofit    `xml:"normAutofit,omitempty"`
+	SpAutoFit        *struct{}             `xml:"spAutoFit,omitempty"`
+	NoAutofit        *NoAutofit            `xml:"noAutofit,omitempty"`
+	Scene3D          *innerXML             `xml:"scene3d,omitempty"`
+	Shape3D          *innerXML             `xml:"sp3d,omitempty"`
+	FlatTx           *struct{}             `xml:"flatTx,omitempty"`
+	ExtLst           *innerXML             `xml:"extLst,omitempty"`
 }
 
 type NoAutofit struct{}
@@ -1263,20 +1601,43 @@ func newGUID() string {
 }
 
 // DecodeParagraphProperties directly maps the pPr element of the paragraph.
+// The children are in the order of the schema, the bullet color that is not
+// modeled (the scheme color of the bullet, for example) and the extension
+// list are preserved as-is (the raw content of the element).
 type DecodeParagraphProperties struct {
-	Indent           *int                 `xml:"indent,attr,omitempty"`
-	Lvl              *int                 `xml:"lvl,attr,omitempty"`
-	MarL             *int                 `xml:"marL,attr,omitempty"`
-	RTL              *int                 `xml:"rtl,attr,omitempty"`
-	Align            *string              `xml:"algn,attr,omitempty"`
-	LineSpacing      *DecodeLineSpacing   `xml:"lnSpc,omitempty"`
-	SpacingBefore    *DecodeSpacingChange `xml:"spcBef,omitempty"`
-	SpacingAfter     *DecodeSpacingChange `xml:"spcAft,omitempty"`
-	BuFont           *DecodeBulletFont    `xml:"buFont,omitempty"`
-	BuChar           *DecodeBulletChar    `xml:"buChar,omitempty"`
-	BuAutoNum        *DecodeBulletAutoNum `xml:"buAutoNum,omitempty"`
-	BuNone           *struct{}            `xml:"buNone,omitempty"`
-	DefRunProperties *DecodeRunProperties `xml:"defRPr,omitempty"`
+	Indent              *int                    `xml:"indent,attr,omitempty"`
+	Lvl                 *int                    `xml:"lvl,attr,omitempty"`
+	MarL                *int                    `xml:"marL,attr,omitempty"`
+	RTL                 *int                    `xml:"rtl,attr,omitempty"`
+	Align               *string                 `xml:"algn,attr,omitempty"`
+	DefTabSz            *int                    `xml:"defTabSz,attr,omitempty"`
+	EaLnBrk             *int                    `xml:"eaLnBrk,attr,omitempty"`
+	FontAlgn            *string                 `xml:"fontAlgn,attr,omitempty"`
+	LatinLnBrk          *int                    `xml:"latinLnBrk,attr,omitempty"`
+	HangPunct           *int                    `xml:"hangPunct,attr,omitempty"`
+	LineSpacing         *DecodeLineSpacing      `xml:"lnSpc,omitempty"`
+	SpacingBefore       *DecodeSpacingChange    `xml:"spcBef,omitempty"`
+	SpacingAfter        *DecodeSpacingChange    `xml:"spcAft,omitempty"`
+	BulletColorFromText *TextNoFillProps        `xml:"buClrTx,omitempty"`
+	BulletColor         *innerXML               `xml:"buClr,omitempty"`
+	BulletSizeFromText  *TextNoFillProps        `xml:"buSzTx,omitempty"`
+	BulletSizePercent   *BulletSizePercent      `xml:"buSzPct,omitempty"`
+	BulletSizePoints    *BulletSizePoints       `xml:"buSzPts,omitempty"`
+	BulletFontFromText  *TextNoFillProps        `xml:"buFontTx,omitempty"`
+	BulletFont          *DecodeBulletFont       `xml:"buFont,omitempty"`
+	BulletNone          *struct{}               `xml:"buNone,omitempty"`
+	BulletAutoNumber    *DecodeBulletAutoNumber `xml:"buAutoNum,omitempty"`
+	BulletCharacter     *DecodeBulletCharacter  `xml:"buChar,omitempty"`
+	BulletImage         *innerXML               `xml:"buBlip,omitempty"`
+	TabList             *DecodeTabList          `xml:"tabLst,omitempty"`
+	DefRunProperties    *DecodeRunProperties    `xml:"defRPr,omitempty"`
+	ExtLst              *innerXML               `xml:"extLst,omitempty"`
+}
+
+// DecodeTabList directly maps the tabLst element of the paragraph properties:
+// the tab stops of the paragraph.
+type DecodeTabList struct {
+	Tabs []TabStop `xml:"tab"`
 }
 
 // DecodeBulletFont directly maps the buFont element of the paragraph
@@ -1285,23 +1646,27 @@ type DecodeBulletFont struct {
 	Typeface string `xml:"typeface,attr,omitempty"`
 }
 
-// DecodeBulletChar directly maps the buChar element of the paragraph
+// DecodeBulletCharacter directly maps the buChar element of the paragraph
 // properties: the character used as the bullet.
-type DecodeBulletChar struct {
+type DecodeBulletCharacter struct {
 	Char string `xml:"char,attr,omitempty"`
 }
 
-// DecodeBulletAutoNum directly maps the buAutoNum element of the paragraph
+// DecodeBulletAutoNumber directly maps the buAutoNum element of the paragraph
 // properties: the auto numbering of the paragraph (a numbered list).
-type DecodeBulletAutoNum struct {
+type DecodeBulletAutoNumber struct {
 	Type    string `xml:"type,attr"`
 	StartAt *int   `xml:"startAt,attr,omitempty"`
 }
 
 // DecodeLineSpacing directly maps the lnSpc element of the paragraph
-// properties.
+// properties: the spacing between the baselines of the lines of the
+// paragraph, in a percentage of the single line spacing (the spcPct
+// element, in thousandths of a percent) or in points (the spcPts element,
+// in 1/100th of a point).
 type DecodeLineSpacing struct {
 	SpacingPercent *SpacingPercent `xml:"spcPct,omitempty"`
+	SpacingPts     *SpacingPts     `xml:"spcPts,omitempty"`
 }
 
 // DecodeSpacingChange directly maps the spcBef or spcAft element of the
@@ -1316,8 +1681,13 @@ type SpacingPts struct {
 	Val int `xml:"val,attr"`
 }
 
+// LineSpacing defines the line spacing (a:lnSpc) element of the paragraph
+// properties: the spacing between the baselines of the lines of the
+// paragraph, in a percentage of the single line spacing (the spcPct
+// element) or in points (the spcPts element, in 1/100th of a point).
 type LineSpacing struct {
-	SpacingPercent *SpacingPercent `xml:"a:spcPct"`
+	SpacingPercent *SpacingPercent `xml:"a:spcPct,omitempty"`
+	SpacingPts     *SpacingPts     `xml:"a:spcPts,omitempty"`
 }
 
 type SpacingPercent struct {
@@ -1329,6 +1699,10 @@ type DecodeRuns struct {
 	Text          string               `xml:"t"`
 }
 
+// DecodeRunProperties directly maps the rPr element of the run, of the line
+// break or of the field (and the endParaRPr element of the paragraph). The
+// children are in the order of the schema, the colors and the effects that
+// are not modeled are preserved as-is (the raw content of the element).
 type DecodeRunProperties struct {
 	Bold               *int             `xml:"b,attr,omitempty"`
 	Italic             *int             `xml:"i,attr,omitempty"`
@@ -1338,16 +1712,46 @@ type DecodeRunProperties struct {
 	Strike             string           `xml:"strike,attr,omitempty"`
 	Dirty              *XMLBool         `xml:"dirty,attr,omitempty"`
 	Err                *XMLBool         `xml:"err,attr,omitempty"`
+	Kumimoji           *int             `xml:"kumimoji,attr,omitempty"`
+	Underline          *string          `xml:"u,attr,omitempty"`
+	Kern               *int             `xml:"kern,attr,omitempty"`
+	Cap                *string          `xml:"cap,attr,omitempty"`
+	Baseline           *int             `xml:"baseline,attr,omitempty"`
+	NoProof            *int             `xml:"noProof,attr,omitempty"`
+	SmtClean           *int             `xml:"smtClean,attr,omitempty"`
+	Rtl                *int             `xml:"rtl,attr,omitempty"`
+	NormalizeH         *int             `xml:"normalizeH,attr,omitempty"`
+	Line               *DecodeLine      `xml:"ln,omitempty"`
+	NoFill             *NoFill          `xml:"noFill,omitempty"`
 	SolidFill          *DecodeSolidFill `xml:"solidFill,omitempty"`
+	GradientFill       *GradientFill    `xml:"gradFill,omitempty"`
+	BlipFill           *innerXML        `xml:"blipFill,omitempty"`
+	PatternedFill      *PatternedFill   `xml:"pattFill,omitempty"`
+	GroupFill          *innerXML        `xml:"grpFill,omitempty"`
+	EffectList         *innerXML        `xml:"effectLst,omitempty"`
+	EffectDag          *innerXML        `xml:"effectDag,omitempty"`
+	Highlight          *innerXML        `xml:"highlight,omitempty"`
+	UnderlineLineTx    *TextNoFillProps `xml:"uLnTx,omitempty"`
+	UnderlineLine      *UnderlineLine   `xml:"uLn,omitempty"`
+	UnderlineFillTx    *TextNoFillProps `xml:"uFillTx,omitempty"`
+	UnderlineFill      *innerXML        `xml:"uFill,omitempty"`
 	Latin              *Font            `xml:"latin,omitempty"`
 	EastAsian          *Font            `xml:"ea,omitempty"`
 	ComplexScript      *Font            `xml:"cs,omitempty"`
+	Symbol             *Font            `xml:"sym,omitempty"`
 	HyperlinkClick     *DecodeHyperlink `xml:"hlinkClick,omitempty"`
 	HyperlinkMouseOver *DecodeHyperlink `xml:"hlinkMouseOver,omitempty"`
+	RightToLeft        *Font            `xml:"rtl,omitempty"`
+	ExtLst             *innerXML        `xml:"extLst,omitempty"`
 }
 
+// DecodeSolidFill directly maps the solidFill element. The color that is not
+// the srgb color (the scheme color, the hsl color or the system color of a
+// loaded presentation, with the color modifiers) is preserved as-is in the
+// Raw field (the raw content of the element) and is written as-is on save.
 type DecodeSolidFill struct {
 	SolidRGBColor *SolidRGBColor `xml:"srgbClr"`
+	Raw           string         `xml:",innerxml"`
 }
 
 type SolidRGBColor struct {

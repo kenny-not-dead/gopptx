@@ -54,6 +54,10 @@ var (
 	// is invalid: the chart must have at least one category and one series
 	// with the value of each category.
 	ErrChartInvalidData = errors.New("the chart must have at least one category and one series with the value of each category")
+	// ErrTextRunKindInvalid is returned when the given text run has a kind
+	// that is not one of the kinds of the children of the paragraph (the run
+	// TextRunText, the line break TextRunBreak or the field TextRunField).
+	ErrTextRunKindInvalid = errors.New("the kind of the text run must be TextRunText, TextRunBreak or TextRunField")
 )
 
 // ErrSlideNotExist defined an error of slide that does not exist.
