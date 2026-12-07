@@ -180,10 +180,8 @@ func (f *File) relsReader(path string) (*relationships, error) {
 	return nil, nil
 }
 
-// getSlidePath construct a target XML as ppt/slides/slide%d by split
-// path, compatible with different types of relative paths in
-// presentation.xml.rels, for example: slides/slide%d.xml
-// and /ppt/slides/slide%d.xml
+// getSlidePath constructs the slide part path from the relative target in
+// presentation.xml.rels (slides/slideN.xml, /ppt/slides/slideN.xml, ...).
 func (f *File) getSlidePath(relTarget string) (path string) {
 	path = filepath.ToSlash(strings.TrimPrefix(
 		strings.ReplaceAll(filepath.Clean(fmt.Sprintf("%s/%s", filepath.Dir(f.getPresentationPath()), relTarget)), "\\", "/"), "/"))
@@ -214,14 +212,23 @@ func (f *File) slideIDByPart(path string) int {
 // GetShapes provides a function to get shapes by given slide id, in the
 // document order. The shapes are returned by value: edits of the returned
 // slice do not affect the slide, use the SetShape* methods to change a shape.
-func (f *File) GetShapes(slideID int) ([]decodeShape, error) {
-	var shapes []decodeShape
+// GetShapes provides a function to get the shapes (p:sp) of the slide by the
+// given slide id, in the document order of the shape tree (the z-order of
+// the shapes). The shapes are returned by value: the edits of the returned
+// slice do not affect the slide, the slide is modified by the Set* and the
+// Create* functions of the library.
+func (f *File) GetShapes(slideID int) ([]Shape, error) {
+	var shapes []Shape
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return shapes, err
 	}
 
-	return slide.getShapes(), err
+	for _, d := range slide.getShapes() {
+		shapes = append(shapes, toShape(d))
+	}
+
+	return shapes, nil
 }
 
 // getShapes returns the shapes of the slide, in the document order.
@@ -229,37 +236,30 @@ func (ds *decodeSlide) getShapes() []decodeShape {
 	return ds.CommonSlideData.shapes()
 }
 
-// SetShapeTextBody provides a function to set shape text body by given shape id.
-func (f *File) SetShapeTextBody(slideID int, shapeID int, textBody DecodeTextBody) error {
+// SetShapeTextBody provides a function to set shape text body by given
+// shape id. The shapes of the slide are matched, the shapes of the group
+// shapes are matched too (the pictures and the connectors have no text).
+func (f *File) SetShapeTextBody(slideID int, shapeID int, textBody TextBody) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-
-		shape.TextBody = &textBody
-
-		return nil
+	shape := findTreeShape(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if shape == nil {
+		return ErrShapeNotExist{shapeID}
 	}
 
-	return ErrShapeNotExist{shapeID}
+	shape.TextBody = &textBody
+
+	return nil
 }
 
 // newTextRunParagraph provides a function to build the paragraph from the
-// text runs: the runs (a:r), the line breaks (a:br) and the fields (a:fld)
-// are placed in the order of the text runs, and the document order of the
-// children of the paragraph is recorded, the same order the text runs are
-// returned by the method GetShapeTextRuns.
-func newTextRunParagraph(textRuns []TextRun) DecodeParagraph {
-	var paragraph DecodeParagraph
+// text runs: the runs, the line breaks and the fields are placed in the
+// order of the text runs, the document order is recorded.
+func newTextRunParagraph(textRuns []TextRun) Paragraph {
+	var paragraph Paragraph
 	for _, textRun := range textRuns {
 		var entry paragraphOrderEntry
 		switch textRun.Kind {
@@ -279,19 +279,17 @@ func newTextRunParagraph(textRuns []TextRun) DecodeParagraph {
 	return paragraph
 }
 
-// newSetShapeTextParagraph provides a function to build the paragraph of the
-// set shape text: the text is set as a single paragraph with one run per
-// line and a line break (a:br) between the lines, without the run properties
-// (the text inherits the formatting of the shape), the runs and the line
-// breaks are interleaved in the document order.
-func newSetShapeTextParagraph(text string) DecodeParagraph {
+// newSetShapeTextParagraph provides a function to build the paragraph of
+// the set shape text: one run per line, a line break between the lines,
+// without the run properties (the text inherits the shape formatting).
+func newSetShapeTextParagraph(text string) Paragraph {
 	lines := strings.Split(text, "\n")
 	textRuns := make([]TextRun, 0, 2*len(lines)-1)
 	for i, line := range lines {
 		if i > 0 {
-			textRuns = append(textRuns, TextRun{Kind: TextRunBreak, Break: DecodeBr{}})
+			textRuns = append(textRuns, TextRun{Kind: TextRunBreak, Break: Br{}})
 		}
-		textRuns = append(textRuns, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: line}})
+		textRuns = append(textRuns, TextRun{Kind: TextRunText, Run: Runs{Text: line}})
 	}
 
 	return newTextRunParagraph(textRuns)
@@ -302,7 +300,8 @@ func newSetShapeTextParagraph(text string) DecodeParagraph {
 // is set as a single paragraph with one run per line and a line break
 // (a:br) between the lines, without the run properties (the text inherits
 // the formatting of the shape). The body properties of the current text body
-// are kept.
+// are kept. The shapes of the group shapes are matched too (the pictures
+// and the connectors have no text).
 //
 //	f.SetShapeText(256, 8, "Line 1\nLine 2")
 func (f *File) SetShapeText(slideID int, shapeID int, text string) error {
@@ -313,26 +312,19 @@ func (f *File) SetShapeText(slideID int, shapeID int, text string) error {
 
 	paragraph := newSetShapeTextParagraph(text)
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.TextBody == nil {
-			shape.TextBody = &DecodeTextBody{
-				BodyProperties: &DecodeBodyProperties{},
-				ListStyle:      &struct{}{},
-			}
-		}
-		shape.TextBody.Paragraph = []DecodeParagraph{paragraph}
-
-		return nil
+	shape := findTreeShape(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if shape == nil {
+		return ErrShapeNotExist{shapeID}
 	}
+	if shape.TextBody == nil {
+		shape.TextBody = &TextBody{
+			BodyProperties: &BodyProperties{},
+			ListStyle:      &struct{}{},
+		}
+	}
+	shape.TextBody.Paragraph = []Paragraph{paragraph}
 
-	return ErrShapeNotExist{shapeID}
+	return nil
 }
 
 // SetShapeTextRuns provides a function to set the text of the shape by the
@@ -349,9 +341,9 @@ func (f *File) SetShapeText(slideID int, shapeID int, text string) error {
 //
 //	f.SetShapeTextRuns(256, 8, [][]TextRun{
 //		{
-//			{Kind: TextRunText, Run: DecodeRuns{Text: "Line 1"}},
-//			{Kind: TextRunBreak, Break: DecodeBr{}},
-//			{Kind: TextRunText, Run: DecodeRuns{Text: "Line 2"}},
+//			{Kind: TextRunText, Run: Runs{Text: "Line 1"}},
+//			{Kind: TextRunBreak, Break: Br{}},
+//			{Kind: TextRunText, Run: Runs{Text: "Line 2"}},
 //		},
 //	})
 func (f *File) SetShapeTextRuns(slideID int, shapeID int, paragraphs [][]TextRun) error {
@@ -361,7 +353,7 @@ func (f *File) SetShapeTextRuns(slideID int, shapeID int, paragraphs [][]TextRun
 		}
 	}
 
-	paras := make([]DecodeParagraph, 0, len(paragraphs))
+	paras := make([]Paragraph, 0, len(paragraphs))
 	for _, textRuns := range paragraphs {
 		paras = append(paras, newTextRunParagraph(textRuns))
 	}
@@ -385,36 +377,27 @@ func checkTextRuns(textRuns []TextRun) error {
 }
 
 // setShapeParagraphs provides a function to replace the paragraphs of the
-// text body of the shape by the given shape id with the given paragraphs,
-// keeping the body properties and the list style of the current text body
-// (the text body is created with the empty body properties and the list
-// style when the shape has no text body).
-func (f *File) setShapeParagraphs(slideID int, shapeID int, paragraphs []DecodeParagraph) error {
+// text body of the shape, keeping the body properties and the list style
+// of the current text body.
+func (f *File) setShapeParagraphs(slideID int, shapeID int, paragraphs []Paragraph) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.TextBody == nil {
-			shape.TextBody = &DecodeTextBody{
-				BodyProperties: &DecodeBodyProperties{},
-				ListStyle:      &struct{}{},
-			}
-		}
-		shape.TextBody.Paragraph = paragraphs
-
-		return nil
+	shape := findTreeShape(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if shape == nil {
+		return ErrShapeNotExist{shapeID}
 	}
+	if shape.TextBody == nil {
+		shape.TextBody = &TextBody{
+			BodyProperties: &BodyProperties{},
+			ListStyle:      &struct{}{},
+		}
+	}
+	shape.TextBody.Paragraph = paragraphs
 
-	return ErrShapeNotExist{shapeID}
+	return nil
 }
 
 // TextParagraph is a paragraph of the text body of the shape: the paragraph
@@ -430,7 +413,7 @@ type TextParagraph struct {
 	// Properties is the paragraph properties (a:pPr) element of the
 	// paragraph: the alignment, the level, the bullets, the line spacing
 	// and so on. It is nil when the paragraph has no paragraph properties.
-	Properties *DecodeParagraphProperties
+	Properties *ParagraphProperties
 	// Runs is the text runs of the paragraph (the runs a:r, the line
 	// breaks a:br and the fields a:fld) in the document order of the
 	// paragraph: the position of the line break (between which runs) is
@@ -439,7 +422,7 @@ type TextParagraph struct {
 	// EndParagraphRunProperties is the end paragraph run properties
 	// (a:endParaRPr) element of the paragraph. It is nil when the
 	// paragraph has no end paragraph run properties.
-	EndParagraphRunProperties *DecodeRunProperties
+	EndParagraphRunProperties *RunProperties
 }
 
 // GetShapeTextParagraphs provides a function to get the paragraphs of the
@@ -457,31 +440,24 @@ func (f *File) GetShapeTextParagraphs(slideID int, shapeID int) ([]TextParagraph
 		return paragraphs, err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-
-		if shape.TextBody != nil {
-			paragraphs = make([]TextParagraph, 0, len(shape.TextBody.Paragraph))
-			for j := range shape.TextBody.Paragraph {
-				para := &shape.TextBody.Paragraph[j]
-				paragraphs = append(paragraphs, TextParagraph{
-					Properties:                para.ParagraphProperties,
-					Runs:                      para.TextRuns(),
-					EndParagraphRunProperties: para.EndParagraphRunProperties,
-				})
-			}
-		}
-
-		return paragraphs, nil
+	shape := findTreeShape(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if shape == nil {
+		return nil, ErrShapeNotExist{shapeID}
 	}
 
-	return nil, ErrShapeNotExist{shapeID}
+	if shape.TextBody != nil {
+		paragraphs = make([]TextParagraph, 0, len(shape.TextBody.Paragraph))
+		for j := range shape.TextBody.Paragraph {
+			para := &shape.TextBody.Paragraph[j]
+			paragraphs = append(paragraphs, TextParagraph{
+				Properties:                para.ParagraphProperties,
+				Runs:                      para.TextRuns(),
+				EndParagraphRunProperties: para.EndParagraphRunProperties,
+			})
+		}
+	}
+
+	return paragraphs, nil
 }
 
 // SetShapeTextParagraphs provides a function to set the text of the shape
@@ -493,7 +469,7 @@ func (f *File) GetShapeTextParagraphs(slideID int, shapeID int) ([]TextParagraph
 // and the list style of the current text body are kept.
 //
 //	f.SetShapeTextParagraphs(256, 8, []TextParagraph{{
-//		Runs: []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: "Line 1"}}},
+//		Runs: []TextRun{{Kind: TextRunText, Run: Runs{Text: "Line 1"}}},
 //	}})
 func (f *File) SetShapeTextParagraphs(slideID int, shapeID int, paragraphs []TextParagraph) error {
 	for i := range paragraphs {
@@ -502,7 +478,7 @@ func (f *File) SetShapeTextParagraphs(slideID int, shapeID int, paragraphs []Tex
 		}
 	}
 
-	paras := make([]DecodeParagraph, 0, len(paragraphs))
+	paras := make([]Paragraph, 0, len(paragraphs))
 	for i := range paragraphs {
 		tp := &paragraphs[i]
 		para := newTextRunParagraph(tp.Runs)
@@ -519,13 +495,14 @@ func (f *File) SetShapeTextParagraphs(slideID int, shapeID int, paragraphs []Tex
 // runs (a:r), the line breaks (a:br) and the fields (a:fld) are appended in
 // the given order after the existing children of the paragraph, and the
 // paragraph properties (a:pPr) and the end paragraph run properties
-// (a:endParaRPr) of the paragraph are kept. The text body is created with
+// (a:endParaRPr) of the paragraph are kept. The shapes of the group shapes
+// are matched too. The text body is created with
 // the empty body properties and the list style when the shape has no text
 // body, and the empty paragraph is created when the text body has no
 // paragraphs.
 //
 //	f.AppendShapeTextRuns(256, 8, []TextRun{
-//		{Kind: TextRunText, Run: DecodeRuns{Text: " more"}},
+//		{Kind: TextRunText, Run: Runs{Text: " more"}},
 //	})
 func (f *File) AppendShapeTextRuns(slideID int, shapeID int, textRuns []TextRun) error {
 	if err := checkTextRuns(textRuns); err != nil {
@@ -537,52 +514,45 @@ func (f *File) AppendShapeTextRuns(slideID int, shapeID int, textRuns []TextRun)
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.TextBody == nil {
-			shape.TextBody = &DecodeTextBody{
-				BodyProperties: &DecodeBodyProperties{},
-				ListStyle:      &struct{}{},
-			}
-		}
-		if len(shape.TextBody.Paragraph) == 0 {
-			shape.TextBody.Paragraph = []DecodeParagraph{{}}
-		}
-		paragraph := &shape.TextBody.Paragraph[len(shape.TextBody.Paragraph)-1]
-
-		// the document order of the existing children (the recorded order,
-		// or the block order when it is not recorded) is recorded before
-		// the appended children are added to the paragraph
-		seed := paragraph.paragraphOrderEntries()
-
-		order := make([]paragraphOrderEntry, 0, len(textRuns))
-		for _, textRun := range textRuns {
-			switch textRun.Kind {
-			case TextRunText:
-				paragraph.Runs = append(paragraph.Runs, textRun.Run)
-				order = append(order, paragraphOrderEntry{kind: paragraphOrderRun, index: len(paragraph.Runs) - 1})
-			case TextRunBreak:
-				paragraph.Breaks = append(paragraph.Breaks, textRun.Break)
-				order = append(order, paragraphOrderEntry{kind: paragraphOrderBr, index: len(paragraph.Breaks) - 1})
-			case TextRunField:
-				paragraph.Field = append(paragraph.Field, textRun.Field)
-				order = append(order, paragraphOrderEntry{kind: paragraphOrderField, index: len(paragraph.Field) - 1})
-			}
-		}
-		// the appended children are after the existing children of the
-		// paragraph
-		paragraph.paragraphOrder = append(seed, order...)
-
-		return nil
+	shape := findTreeShape(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if shape == nil {
+		return ErrShapeNotExist{shapeID}
 	}
+	if shape.TextBody == nil {
+		shape.TextBody = &TextBody{
+			BodyProperties: &BodyProperties{},
+			ListStyle:      &struct{}{},
+		}
+	}
+	if len(shape.TextBody.Paragraph) == 0 {
+		shape.TextBody.Paragraph = []Paragraph{{}}
+	}
+	paragraph := &shape.TextBody.Paragraph[len(shape.TextBody.Paragraph)-1]
 
-	return ErrShapeNotExist{shapeID}
+	// the document order of the existing children (the recorded order,
+	// or the block order when it is not recorded) is recorded before
+	// the appended children are added to the paragraph
+	seed := paragraph.paragraphOrderEntries()
+
+	order := make([]paragraphOrderEntry, 0, len(textRuns))
+	for _, textRun := range textRuns {
+		switch textRun.Kind {
+		case TextRunText:
+			paragraph.Runs = append(paragraph.Runs, textRun.Run)
+			order = append(order, paragraphOrderEntry{kind: paragraphOrderRun, index: len(paragraph.Runs) - 1})
+		case TextRunBreak:
+			paragraph.Breaks = append(paragraph.Breaks, textRun.Break)
+			order = append(order, paragraphOrderEntry{kind: paragraphOrderBr, index: len(paragraph.Breaks) - 1})
+		case TextRunField:
+			paragraph.Field = append(paragraph.Field, textRun.Field)
+			order = append(order, paragraphOrderEntry{kind: paragraphOrderField, index: len(paragraph.Field) - 1})
+		}
+	}
+	// the appended children are after the existing children of the
+	// paragraph
+	paragraph.paragraphOrder = append(seed, order...)
+
+	return nil
 }
 
 // GetShapeText provides a function to get the text of the shape by the given
@@ -637,31 +607,24 @@ func (f *File) GetShapeTextRuns(slideID int, shapeID int) ([][]TextRun, error) {
 		return runs, err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-
-		if shape.TextBody != nil {
-			runs = make([][]TextRun, 0, len(shape.TextBody.Paragraph))
-			for j := range shape.TextBody.Paragraph {
-				runs = append(runs, shape.TextBody.Paragraph[j].TextRuns())
-			}
-		}
-
-		return runs, nil
+	shape := findTreeShape(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if shape == nil {
+		return runs, ErrShapeNotExist{shapeID}
 	}
 
-	return nil, ErrShapeNotExist{shapeID}
+	if shape.TextBody != nil {
+		runs = make([][]TextRun, 0, len(shape.TextBody.Paragraph))
+		for j := range shape.TextBody.Paragraph {
+			runs = append(runs, shape.TextBody.Paragraph[j].TextRuns())
+		}
+	}
+
+	return runs, nil
 }
 
 // SetSlideBackground provides a function to set the slide background by given
 // slide id, replacing the current background of the slide.
-func (f *File) SetSlideBackground(slideID int, background DecodeBackground) error {
+func (f *File) SetSlideBackground(slideID int, background Background) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
@@ -675,7 +638,7 @@ func (f *File) SetSlideBackground(slideID int, background DecodeBackground) erro
 // GetSlideBackground provides a function to get the slide background by given
 // slide id. It returns nil when the slide has no explicit background and
 // inherits it from the slide layout or the slide master.
-func (f *File) GetSlideBackground(slideID int) (*DecodeBackground, error) {
+func (f *File) GetSlideBackground(slideID int) (*Background, error) {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return nil, err
@@ -700,191 +663,150 @@ func (f *File) DeleteSlideBackground(slideID int) error {
 
 // SetShapeFill provides a function to set the solid fill of the shape by
 // given shape id, replacing the current fill of the shape.
-func (f *File) SetShapeFill(slideID int, shapeID int, fill DecodeSolidFill) error {
+func (f *File) SetShapeFill(slideID int, shapeID int, fill SolidFill) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.ShapeProperties == nil {
-			shape.ShapeProperties = &DecodeShapeProperties{}
-		}
-		shape.ShapeProperties.NoFill = nil
-		shape.ShapeProperties.SolidFill = &fill
-
-		return nil
+	sp, ok := findShapePropertiesInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if !ok {
+		return ErrShapeNotExist{shapeID}
 	}
+	if *sp == nil {
+		*sp = &ShapeProperties{}
+	}
+	(*sp).NoFill = nil
+	(*sp).SolidFill = &fill
 
-	return ErrShapeNotExist{shapeID}
+	return nil
 }
 
 // GetShapeFill provides a function to get the solid fill of the shape by
-// given shape id. It returns nil when the shape has no solid fill.
-func (f *File) GetShapeFill(slideID int, shapeID int) (*DecodeSolidFill, error) {
+// given shape id. It returns nil when the shape has no solid fill. The
+// shapes, the pictures and the connectors of the slide are matched (the
+// children of the group shapes too).
+func (f *File) GetShapeFill(slideID int, shapeID int) (*SolidFill, error) {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return nil, err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.ShapeProperties == nil {
-			return nil, nil
-		}
-
-		return shape.ShapeProperties.SolidFill, nil
+	sp, ok := findShapePropertiesInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if !ok {
+		return nil, ErrShapeNotExist{shapeID}
+	}
+	if *sp == nil {
+		return nil, nil
 	}
 
-	return nil, ErrShapeNotExist{shapeID}
+	return (*sp).SolidFill, nil
 }
 
 // DeleteShapeFill provides a function to delete the fill of the shape by
-// given shape id, setting the noFill property of the shape instead.
+// given shape id, setting the noFill property of the shape instead. The
+// shapes, the pictures and the connectors of the slide are matched (the
+// children of the group shapes too).
 func (f *File) DeleteShapeFill(slideID int, shapeID int) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.ShapeProperties == nil {
-			shape.ShapeProperties = &DecodeShapeProperties{}
-		}
-		shape.ShapeProperties.NoFill = &NoFill{}
-		shape.ShapeProperties.SolidFill = nil
-
-		return nil
+	sp, ok := findShapePropertiesInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if !ok {
+		return ErrShapeNotExist{shapeID}
 	}
+	if *sp == nil {
+		*sp = &ShapeProperties{}
+	}
+	(*sp).NoFill = &NoFill{}
+	(*sp).SolidFill = nil
 
-	return ErrShapeNotExist{shapeID}
+	return nil
 }
 
 // SetShapeLine provides a function to set the line (a:ln) of the shape by
-// given shape id, replacing the current line of the shape.
-func (f *File) SetShapeLine(slideID int, shapeID int, line DecodeLine) error {
+// given shape id, replacing the current line of the shape. The shapes, the
+// pictures and the connectors of the slide are matched (the children of the
+// group shapes too).
+func (f *File) SetShapeLine(slideID int, shapeID int, line Line) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.ShapeProperties == nil {
-			shape.ShapeProperties = &DecodeShapeProperties{}
-		}
-		shape.ShapeProperties.Ln = &line
-
-		return nil
+	sp, ok := findShapePropertiesInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if !ok {
+		return ErrShapeNotExist{shapeID}
 	}
+	if *sp == nil {
+		*sp = &ShapeProperties{}
+	}
+	(*sp).Ln = &line
 
-	return ErrShapeNotExist{shapeID}
+	return nil
 }
 
 // GetShapeLine provides a function to get the line (a:ln) of the shape by
-// given shape id. It returns nil when the shape has no line.
-func (f *File) GetShapeLine(slideID int, shapeID int) (*DecodeLine, error) {
+// given shape id. It returns nil when the shape has no line. The shapes,
+// the pictures and the connectors of the slide are matched (the children of
+// the group shapes too).
+func (f *File) GetShapeLine(slideID int, shapeID int) (*Line, error) {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return nil, err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.ShapeProperties == nil {
-			return nil, nil
-		}
-
-		return shape.ShapeProperties.Ln, nil
+	sp, ok := findShapePropertiesInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if !ok {
+		return nil, ErrShapeNotExist{shapeID}
+	}
+	if *sp == nil {
+		return nil, nil
 	}
 
-	return nil, ErrShapeNotExist{shapeID}
+	return (*sp).Ln, nil
 }
 
 // DeleteShapeLine provides a function to delete the line (a:ln) of the
-// shape by given shape id.
+// shape by given shape id. The shapes, the pictures and the connectors of
+// the slide are matched (the children of the group shapes too).
 func (f *File) DeleteShapeLine(slideID int, shapeID int) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.ShapeProperties == nil {
-			return nil
-		}
-		shape.ShapeProperties.Ln = nil
-
-		return nil
+	sp, ok := findShapePropertiesInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if !ok {
+		return ErrShapeNotExist{shapeID}
+	}
+	if *sp != nil {
+		(*sp).Ln = nil
 	}
 
-	return ErrShapeNotExist{shapeID}
+	return nil
 }
 
 // SetShapeXfrm provides a function to set the position and the size
-// (a:xfrm) of the shape by given slide id and shape id.
-func (f *File) SetShapeXfrm(slideID int, shapeID int, xfrm DecodeXfrm) error {
+// (a:xfrm) of the shape by given slide id and shape id. The shapes, the
+// pictures, the connectors, the graphic frames (the tables, the charts)
+// and the group shapes of the slide are matched (the children of the group
+// shapes too).
+func (f *File) SetShapeXfrm(slideID int, shapeID int, xfrm Xfrm) error {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return err
 	}
 
-	for i := range slide.CommonSlideData.ShapeTree.Children {
-		shape := slide.CommonSlideData.ShapeTree.Children[i].Shape
-		if shape == nil ||
-			shape.NonVisualShapeProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties == nil ||
-			shape.NonVisualShapeProperties.CommonNonVisualProperties.ID != shapeID {
-			continue
-		}
-		if shape.ShapeProperties == nil {
-			shape.ShapeProperties = &DecodeShapeProperties{}
-		}
-		shape.ShapeProperties.Xfrm = &xfrm
-
-		return nil
+	xf, ok := findXfrmInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	if !ok {
+		return ErrShapeNotExist{shapeID}
 	}
+	*xf = &xfrm
 
-	return ErrShapeNotExist{shapeID}
+	return nil
 }
 
 // ShapeOrder is a single entry of the order (the z-order) of the children
@@ -1027,8 +949,7 @@ func (f *File) GetGroups(slideID int) ([]GroupShape, error) {
 	var groups []GroupShape
 	for i := range slide.CommonSlideData.ShapeTree.Children {
 		if child := slide.CommonSlideData.ShapeTree.Children[i].GroupShape; child != nil {
-			group := newGroupShape(child)
-			groups = append(groups, *group)
+			groups = append(groups, *toGroupShape(child))
 		}
 	}
 
@@ -1037,7 +958,7 @@ func (f *File) GetGroups(slideID int) ([]GroupShape, error) {
 
 // CreateShape provides the function to create  a new shape by given slide id and
 // returns the id of the shape in the slide after it appended.
-func (f *File) CreateShape(slideID int, shapeProperties DecodeShapeProperties, textBody DecodeTextBody) (int, error) {
+func (f *File) CreateShape(slideID int, shapeProperties ShapeProperties, textBody TextBody) (int, error) {
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return -1, err
@@ -1057,14 +978,11 @@ func (f *File) CreateShape(slideID int, shapeProperties DecodeShapeProperties, t
 }
 
 // newDecodeShape provides a function to create the shape of the shape tree
-// (p:sp) with the given id, the shape properties and the text body. The body
-// properties element is required in the text body by the schema, the shape
-// non-visual properties and the non-visual properties elements are expected
-// by the consumers (PowerPoint writes them for every shape, python-pptx
-// requires the former).
-func newDecodeShape(shapeID int, shapeProperties DecodeShapeProperties, textBody DecodeTextBody) decodeShape {
+// with the given id, the shape properties and the text body (the body
+// properties element is required in the text body by the schema).
+func newDecodeShape(shapeID int, shapeProperties ShapeProperties, textBody TextBody) decodeShape {
 	if textBody.BodyProperties == nil {
-		textBody.BodyProperties = &DecodeBodyProperties{}
+		textBody.BodyProperties = &BodyProperties{}
 	}
 
 	return decodeShape{
@@ -1096,16 +1014,16 @@ func (f *File) CreateTextbox(slideID int, x, y, cx, cy int, text string) (int, e
 		return -1, err
 	}
 
-	shapeProperties := DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeProperties := ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: x, Y: y},
 			Extents: &Extents{CX: cx, CY: cy},
 		},
-		PresetGeometry: &DecodePresetGeometry{Preset: "rect"},
+		PresetGeometry: &PresetGeometry{Preset: "rect"},
 	}
-	textBody := DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph:      []DecodeParagraph{newSetShapeTextParagraph(text)},
+	textBody := TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph:      []Paragraph{newSetShapeTextParagraph(text)},
 	}
 
 	// the shape id must be unique in the whole shape tree (sp + pic +
@@ -1154,14 +1072,16 @@ func (f *File) DeleteShape(slideID int, shapeID int) error {
 	return nil
 }
 
-// GetGroupShapeProperties provides a function to get group shape properties by given slide id.
-func (f *File) GetGroupShapeProperties(slideID int) (*decodeGroupShapeProperties, error) {
+// GetGroupShapeProperties provides a function to get the properties of the
+// group shape (the p:grpSpPr element of the shape tree) of the slide by the
+// given slide id: the transform of the shape tree.
+func (f *File) GetGroupShapeProperties(slideID int) (*GroupShapeProperties, error) {
 	s, err := f.slideReader(slideID)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.getGroupShapeProperties(), err
+	return toGroupShapeProperties(s.getGroupShapeProperties()), err
 }
 
 // getGroupShapeProperties returns group shape properties of the slide.
@@ -1169,17 +1089,21 @@ func (ds *decodeSlide) getGroupShapeProperties() *decodeGroupShapeProperties {
 	return ds.CommonSlideData.ShapeTree.GroupShapeProperties
 }
 
-// GetNonVisualGroupShapeProperties provides a function to get non visual group shape properties by given slide id.
-func (f *File) GetNonVisualGroupShapeProperties(slideID int) (*decodeNonVisualGroupShapeProperties, error) {
+// GetNonVisualGroupShapeProperties provides a function to get the
+// non-visual properties of the group shape (the p:nvGrpSpPr element of the
+// shape tree) of the slide by the given slide id: the id and the name of the
+// shape tree, the placeholder and the custom data list of the shape tree.
+func (f *File) GetNonVisualGroupShapeProperties(slideID int) (*NonVisualGroupShapeProperties, error) {
 	s, err := f.slideReader(slideID)
 	if err != nil {
 		return nil, err
 	}
 
-	return s.getNonVisualGroupShapeProperties(), err
+	return toNonVisualGroupShapeProperties(s.getNonVisualGroupShapeProperties()), err
 }
 
-// NonVisualGroupShapeProperties returns non visual group shape properties of the slide.
+// getNonVisualGroupShapeProperties returns non visual group shape properties
+// of the slide.
 func (ds *decodeSlide) getNonVisualGroupShapeProperties() *decodeNonVisualGroupShapeProperties {
 	return ds.CommonSlideData.ShapeTree.NonVisualGroupShapeProperties
 }
@@ -1243,9 +1167,6 @@ func (f *File) DeleteSlide(slideID int) error {
 		f.SlideCount--
 	}
 
-	// TODO: setActiveSlide
-	//index, err := f.GetSlideIndex(f.getActiveSlideID())
-	//f.SetActiveSlide(index)
 	return nil
 }
 
@@ -1284,33 +1205,4 @@ func (f *File) GetSlideList() (list []int) {
 		}
 	}
 	return
-}
-
-// GetActiveSlideIndex provides a function to get active slide index of the
-// presentation. If not found the active slide will be return integer 0.
-func (f *File) GetActiveSlideIndex() (index int) {
-	slideID := f.getActiveSlideID()
-	presentation, _ := f.presentationReader()
-	if presentation != nil {
-		for idx, slide := range presentation.Slides.Slide {
-			if slide.SlideID == slideID {
-				index = idx
-				return
-			}
-		}
-	}
-	return
-}
-
-// getActiveSlideID provides a function to get active slide ID of the
-// presentation. If not found the active slide will be return integer 0.
-func (f *File) getActiveSlideID() int {
-	presentation, _ := f.presentationReader()
-	if presentation != nil {
-		// TODO: get active slide
-		if len(presentation.Slides.Slide) >= 1 {
-			return presentation.Slides.Slide[0].SlideID
-		}
-	}
-	return 0
 }

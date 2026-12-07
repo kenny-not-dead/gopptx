@@ -126,8 +126,8 @@ func (f *File) AddChartFromBytes(slideID int, data []byte, opts *ChartOptions) (
 // slide id, in the document order of the shape tree. The charts are the
 // graphic frames (p:graphicFrame) with the chart reference (c:chart),
 // returned by value: edits of the returned slice do not affect the slide.
-func (f *File) GetCharts(slideID int) ([]decodeGraphicFrame, error) {
-	var charts []decodeGraphicFrame
+func (f *File) GetCharts(slideID int) ([]GraphicFrame, error) {
+	var charts []GraphicFrame
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return charts, err
@@ -141,7 +141,7 @@ func (f *File) GetCharts(slideID int) ([]decodeGraphicFrame, error) {
 		if _, ok := child.GraphicFrame.chartRef(); !ok {
 			continue
 		}
-		charts = append(charts, *child.GraphicFrame)
+		charts = append(charts, toGraphicFrame(*child.GraphicFrame))
 	}
 
 	return charts, nil
@@ -151,13 +151,13 @@ func (f *File) GetCharts(slideID int) ([]decodeGraphicFrame, error) {
 // slide id and chart id (the id attribute of the p:cNvPr element of the
 // graphic frame that contains the chart reference), the same way GetShapes
 // returns the shapes: the graphic frame is returned by value.
-func (f *File) GetChart(slideID, chartID int) (decodeGraphicFrame, error) {
+func (f *File) GetChart(slideID, chartID int) (GraphicFrame, error) {
 	gf, err := f.chartGraphicFrame(slideID, chartID)
 	if err != nil {
-		return decodeGraphicFrame{}, err
+		return GraphicFrame{}, err
 	}
 
-	return *gf, nil
+	return toGraphicFrame(*gf), nil
 }
 
 // DeleteChart provides a function to delete the chart from the slide by the
@@ -233,10 +233,9 @@ func (f *File) DeleteChart(slideID int, chartID int) error {
 	return nil
 }
 
-// addChartPart provides a function to create the chart part in the package,
-// the chart relationship in the slide rels part and the graphic frame (the
-// c:chart reference) in the shape tree of the slide, and returns the id of
-// the chart in the slide.
+// addChartPart provides a function to create the chart part with the
+// relationship and the graphic frame in the shape tree of the slide, and
+// returns the id of the chart in the slide.
 func (f *File) addChartPart(slideID int, slide *decodeSlide, data []byte, opts *ChartOptions) (int, error) {
 	var o ChartOptions
 	if opts != nil {
@@ -272,7 +271,7 @@ func (f *File) addChartPart(slideID int, slide *decodeSlide, data []byte, opts *
 			CommonNonVisualGraphicFrameProperties: &innerXML{Content: `<a:graphicFrameLocks noGrp="1"/>`},
 			NonVisualProperties:                   &innerXML{},
 		},
-		Xfrm: &DecodeXfrm{
+		Xfrm: &Xfrm{
 			Offset:  &offset,
 			Extents: &extents,
 		},
@@ -413,10 +412,8 @@ func (f *File) chartGraphicFrame(slideID, chartID int) (*decodeGraphicFrame, err
 }
 
 // frameLayout provides a function to calculate the offset and the extents
-// (in EMU) of a new graphic frame (the table or the chart). By default (the
-// zero values of the position and the size) the frame is centered on the
-// slide, taking 80% of the slide size, the same way pictureLayout does it
-// for the pictures.
+// (in EMU) of a new graphic frame: by default (the zero values) the frame
+// is centered on the slide, taking 80% of the slide size.
 func (f *File) frameLayout(offsetX, offsetY, width, height int) (Offset, Extents) {
 	slideSize := slideSize{CY: 5143500, CX: 9144000}
 	if presentation, _ := f.presentationReader(); presentation != nil && presentation.SlideSize != nil {
@@ -442,15 +439,9 @@ func (f *File) frameLayout(offsetX, offsetY, width, height int) (Offset, Extents
 }
 
 // newChartSpaceXML provides a function to generate the data of the chart
-// part (the c:chartSpace element): a column chart (c:barChart with the
-// barDir "col") with the given categories and the series, the data of the
-// chart is stored in the cache of the series (c:strCache and c:numCache),
-// the chart has no external data (no embedded workbook). The structure of
-// the element mirrors the data that PowerPoint writes for the same chart:
-// the language and the rounded corners of the chart space, the explicit
-// text properties of the chart (the default font size of the text that has
-// no size of its own), the numeric format and the text properties of the
-// axes, and the text properties of the legend.
+// part: a column chart with the given categories and the series, the data
+// of the series is stored in the cache (no embedded workbook), the element
+// structure mirrors the chartSpace that PowerPoint writes.
 func newChartSpaceXML(categories []string, series []ChartSeries, title string) []byte {
 	esc := func(s string) string {
 		var buf bytes.Buffer
@@ -572,10 +563,8 @@ func (f *File) partReferenced(partPath, relType string) bool {
 }
 
 // removeContentTypeIfUnused provides a function to remove the content type
-// of the given part from the content types part when the part is removed
-// from the package: the override of the part and the default of the part
-// extension, when it is not used by any other part of the package anymore
-// and is not declared in the origin content types part.
+// of the removed part (the override, and the default of the extension that
+// no other part uses anymore).
 func (f *File) removeContentTypeIfUnused(partPath string) {
 	content, err := f.contentTypesReader()
 	if err != nil {

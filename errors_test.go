@@ -20,11 +20,10 @@ func TestErrorMessages(t *testing.T) {
 		err  error
 		msg  string
 	}{
-		{"password length invalid", ErrPasswordLengthInvalid, "password length invalid"},
 		{"unzip size limit", ErrOptionsUnzipSizeLimit,
 			"the value of UnzipSizeLimit should be greater than or equal to UnzipXMLSizeLimit"},
 		{"max file path length", ErrMaxFilePathLength, ErrMaxFilePathLength.Error()},
-		{"save", ErrSave, "no path defined for file, consider File.WriteTo or File.Write"},
+		{"save", ErrSave, "no path defined for file, use the SaveAs function to save the file to the given path"},
 		{"slide name blank", ErrSlideNameBlank, "the slide name can not be blank"},
 		{"presentation file format", ErrPresentationFileFormat, "unsupported presentation file format"},
 		{"image empty", ErrImageEmpty, "the image data is empty"},

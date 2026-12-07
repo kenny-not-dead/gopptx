@@ -105,7 +105,7 @@ func TestGetGroups(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Len(t, groups, 1)
 
-	group := groups[0].ShapeTree
+	group := groups[0]
 	assert.Equal(t, 100, group.NonVisualGroupShapeProperties.CommonNonVisualProperties.ID)
 	assert.Equal(t, "Group 100", group.NonVisualGroupShapeProperties.CommonNonVisualProperties.Name)
 
@@ -118,7 +118,7 @@ func TestGetGroups(t *testing.T) {
 
 	// the nested group of the group
 	assert.Len(t, group.GroupShape, 1)
-	nested := group.GroupShape[0].ShapeTree
+	nested := group.GroupShape[0]
 	assert.Equal(t, 103, nested.NonVisualGroupShapeProperties.CommonNonVisualProperties.ID)
 	assert.Equal(t, "Group 103", nested.NonVisualGroupShapeProperties.CommonNonVisualProperties.Name)
 	assert.Len(t, nested.Shape, 1)
@@ -233,9 +233,9 @@ func TestGroupShapeOrder(t *testing.T) {
 	groups2, err := reopened.GetGroups(257)
 	assert.NoError(t, err)
 	assert.Len(t, groups2, 1)
-	assert.Len(t, groups2[0].ShapeTree.Shape, 2)
-	assert.Len(t, groups2[0].ShapeTree.GroupShape, 1)
-	assert.Equal(t, "inside nested group", groups2[0].ShapeTree.GroupShape[0].ShapeTree.Shape[0].TextBody.Paragraph[0].Runs[0].Text)
+	assert.Len(t, groups2[0].Shape, 2)
+	assert.Len(t, groups2[0].GroupShape, 1)
+	assert.Equal(t, "inside nested group", groups2[0].GroupShape[0].Shape[0].TextBody.Paragraph[0].Runs[0].Text)
 }
 
 // TestGroupHyperLinks checks that the hyperlinks of the shapes of the group
@@ -330,7 +330,7 @@ func TestCreateShapeWithGroups(t *testing.T) {
 
 	// the max id of the shape tree of the slide is the id of the shape
 	// inside the group (the id 106)
-	shapeID, err := f.CreateShape(257, DecodeShapeProperties{}, DecodeTextBody{})
+	shapeID, err := f.CreateShape(257, ShapeProperties{}, TextBody{})
 	assert.NoError(t, err)
 	assert.Equal(t, 107, shapeID)
 
@@ -348,7 +348,7 @@ func TestCreateShapeWithGroups(t *testing.T) {
 	}, shapeOrder)
 
 	// the id of the next shape is the max id of the shape tree plus one
-	shapeID, err = f.CreateShape(257, DecodeShapeProperties{}, DecodeTextBody{})
+	shapeID, err = f.CreateShape(257, ShapeProperties{}, TextBody{})
 	assert.NoError(t, err)
 	assert.Equal(t, 108, shapeID)
 }

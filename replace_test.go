@@ -45,7 +45,7 @@ func TestReplaceSlideText(t *testing.T) {
 
 	// the occurrence in a single run
 	setParagraphs([][]TextRun{{
-		{Kind: TextRunText, Run: DecodeRuns{Text: "Hello {{name}}"}},
+		{Kind: TextRunText, Run: Runs{Text: "Hello {{name}}"}},
 	}})
 	if n, err := f.ReplaceSlideText(slideID, "{{name}}", "World"); err != nil || n != 1 {
 		t.Fatalf("the single run replacement: n=%d err=%v", n, err)
@@ -58,11 +58,11 @@ func TestReplaceSlideText(t *testing.T) {
 	// merged into a single run with the run properties of the first run of
 	// the occurrence (the bold), the middle runs are dropped
 	setParagraphs([][]TextRun{{
-		{Kind: TextRunText, Run: DecodeRuns{Text: "Pre"}},
-		{Kind: TextRunText, Run: DecodeRuns{RunProperties: &DecodeRunProperties{Bold: &bold}, Text: "{{"}},
-		{Kind: TextRunText, Run: DecodeRuns{Text: "name"}},
-		{Kind: TextRunText, Run: DecodeRuns{Text: "}}"}},
-		{Kind: TextRunText, Run: DecodeRuns{Text: "Post"}},
+		{Kind: TextRunText, Run: Runs{Text: "Pre"}},
+		{Kind: TextRunText, Run: Runs{RunProperties: &RunProperties{Bold: &bold}, Text: "{{"}},
+		{Kind: TextRunText, Run: Runs{Text: "name"}},
+		{Kind: TextRunText, Run: Runs{Text: "}}"}},
+		{Kind: TextRunText, Run: Runs{Text: "Post"}},
 	}})
 	if n, err := f.ReplaceSlideText(slideID, "{{name}}", "NEW"); err != nil || n != 1 {
 		t.Fatalf("the cross-run replacement: n=%d err=%v", n, err)
@@ -81,7 +81,7 @@ func TestReplaceSlideText(t *testing.T) {
 
 	// the multiple occurrences in a single run
 	setParagraphs([][]TextRun{{
-		{Kind: TextRunText, Run: DecodeRuns{Text: "A{{p}}B{{p}}C"}},
+		{Kind: TextRunText, Run: Runs{Text: "A{{p}}B{{p}}C"}},
 	}})
 	if n, err := f.ReplaceSlideText(slideID, "{{p}}", "X"); err != nil || n != 2 {
 		t.Fatalf("the multiple occurrences: n=%d err=%v", n, err)
@@ -92,7 +92,7 @@ func TestReplaceSlideText(t *testing.T) {
 
 	// the adjacent occurrences in a single run
 	setParagraphs([][]TextRun{{
-		{Kind: TextRunText, Run: DecodeRuns{Text: "{{p}}{{p}}"}},
+		{Kind: TextRunText, Run: Runs{Text: "{{p}}{{p}}"}},
 	}})
 	if n, err := f.ReplaceSlideText(slideID, "{{p}}", "X"); err != nil || n != 2 {
 		t.Fatalf("the adjacent occurrences: n=%d err=%v", n, err)
@@ -104,9 +104,9 @@ func TestReplaceSlideText(t *testing.T) {
 	// the occurrence that crosses the line break of the paragraph is not
 	// replaced
 	setParagraphs([][]TextRun{{
-		{Kind: TextRunText, Run: DecodeRuns{Text: "A"}},
-		{Kind: TextRunBreak, Break: DecodeBr{}},
-		{Kind: TextRunText, Run: DecodeRuns{Text: "B"}},
+		{Kind: TextRunText, Run: Runs{Text: "A"}},
+		{Kind: TextRunBreak, Break: Br{}},
+		{Kind: TextRunText, Run: Runs{Text: "B"}},
 	}})
 	if n, err := f.ReplaceSlideText(slideID, "AB", "C"); err != nil || n != 0 {
 		t.Fatalf("the occurrence across the line break: n=%d err=%v", n, err)
@@ -118,9 +118,9 @@ func TestReplaceSlideText(t *testing.T) {
 	// the occurrence that crosses the field of the paragraph is not
 	// replaced
 	setParagraphs([][]TextRun{{
-		{Kind: TextRunText, Run: DecodeRuns{Text: "A"}},
-		{Kind: TextRunField, Field: DecodeField{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "1"}},
-		{Kind: TextRunText, Run: DecodeRuns{Text: "B"}},
+		{Kind: TextRunText, Run: Runs{Text: "A"}},
+		{Kind: TextRunField, Field: Field{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "1"}},
+		{Kind: TextRunText, Run: Runs{Text: "B"}},
 	}})
 	if n, err := f.ReplaceSlideText(slideID, "A1B", "C"); err != nil || n != 0 {
 		t.Fatalf("the occurrence across the field: n=%d err=%v", n, err)
@@ -133,9 +133,9 @@ func TestReplaceSlideText(t *testing.T) {
 	align := "l"
 	if err := f.SetShapeTextParagraphs(slideID, titleID, []TextParagraph{
 		{
-			Properties: &DecodeParagraphProperties{Align: &align},
+			Properties: &ParagraphProperties{Align: &align},
 			Runs: []TextRun{
-				{Kind: TextRunText, Run: DecodeRuns{Text: "x {{t}} y"}},
+				{Kind: TextRunText, Run: Runs{Text: "x {{t}} y"}},
 			},
 		},
 	}); err != nil {
@@ -154,9 +154,9 @@ func TestReplaceSlideText(t *testing.T) {
 
 	// the replacement is preserved on save and on the next load
 	setParagraphs([][]TextRun{{
-		{Kind: TextRunText, Run: DecodeRuns{Text: "Pre {{"}},
-		{Kind: TextRunText, Run: DecodeRuns{Text: "name"}},
-		{Kind: TextRunText, Run: DecodeRuns{Text: "}} Post"}},
+		{Kind: TextRunText, Run: Runs{Text: "Pre {{"}},
+		{Kind: TextRunText, Run: Runs{Text: "name"}},
+		{Kind: TextRunText, Run: Runs{Text: "}} Post"}},
 	}})
 	if n, err := f.ReplaceSlideText(slideID, "{{name}}", "NEW"); err != nil || n != 1 {
 		t.Fatalf("the cross-run replacement before save: n=%d err=%v", n, err)
@@ -191,9 +191,9 @@ func TestReplaceText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shapeID, err := f.CreateShape(slide2, DecodeShapeProperties{}, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph:      []DecodeParagraph{{Runs: []DecodeRuns{{Text: "{{p}}"}}}},
+	shapeID, err := f.CreateShape(slide2, ShapeProperties{}, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph:      []Paragraph{{Runs: []Runs{{Text: "{{p}}"}}}},
 	})
 	if err != nil {
 		t.Fatal(err)

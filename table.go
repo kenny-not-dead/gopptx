@@ -16,6 +16,97 @@ import (
 // banded rows.
 const defaultTableStyleID = "{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}"
 
+// TableData defines the table (a:tbl element) of the graphic data: the
+// table properties, the table grid (the widths of the columns) and the
+// table rows.
+type TableData struct {
+	TableProperties *TableProperties
+	TableGrid       *TableGrid
+	TableRows       []TableRow
+}
+
+// TableProperties defines the table properties (a:tblPr element): the flags
+// of the first row (the firstRow attribute, 1 when the style of the first
+// row is applied) and of the banded rows (the bandRow attribute), and the
+// id of the table style (the a:tableStyleId element, the id of the built-in
+// table style of PowerPoint).
+type TableProperties struct {
+	FirstRow     *int
+	BandRow      *int
+	TableStyleID *TableStyleID
+}
+
+// TableGrid defines the table grid (a:tblGrid element): the widths of the
+// columns of the table (the a:gridCol elements, in EMU).
+type TableGrid struct {
+	GridCols []GridCol
+}
+
+// GridCol defines a column of the table grid (a:gridCol element): the width
+// of the column (the w attribute, in EMU).
+type GridCol struct {
+	Width *int
+}
+
+// TableRow defines a row of the table (a:tr element): the height of the row
+// (the h attribute, in EMU) and the cells of the row (the a:tc elements).
+type TableRow struct {
+	Height     *int
+	TableCells []TableCell
+}
+
+// TableCell defines a cell of the table (a:tc element): the merge of the
+// cell (the gridSpan, the rowSpan, the hMerge and the vMerge attributes,
+// the cell is merged with the cell on the right, on the bottom, on the left
+// or on the top), the text body of the cell and the cell properties.
+type TableCell struct {
+	GridSpan            *int
+	RowSpan             *int
+	HMerge              *bool
+	VMerge              *bool
+	TextBody            *TextBody
+	TableCellProperties *TableCellProperties
+}
+
+// TableCellProperties defines the properties of the table cell (a:tcPr
+// element): the margins (in EMU), the vertical anchor ("t", "ctr" or "b"),
+// the borders and the fill of the cell. The nil fields are not written: the
+// cell keeps the formatting of the table style. The explicit properties are
+// rendered by every viewer, the table style of PowerPoint is not (the
+// viewers other than PowerPoint show the table without the style
+// formatting).
+type TableCellProperties struct {
+	// MarL, MarR, MarT, MarB are the left, the right, the top and the
+	// bottom margins of the cell in EMU.
+	MarL *int `xml:"marL,attr,omitempty"`
+	MarR *int `xml:"marR,attr,omitempty"`
+	MarT *int `xml:"marT,attr,omitempty"`
+	MarB *int `xml:"marB,attr,omitempty"`
+	// Anchor is the vertical anchor of the cell text: "t" (the top), "ctr"
+	// (the center) or "b" (the bottom).
+	Anchor *string `xml:"anchor,attr,omitempty"`
+	// BorderLeft, BorderRight, BorderTop, BorderBottom are the borders of
+	// the cell.
+	BorderLeft   *Line `xml:"lnL,omitempty"`
+	BorderRight  *Line `xml:"lnR,omitempty"`
+	BorderTop    *Line `xml:"lnT,omitempty"`
+	BorderBottom *Line `xml:"lnB,omitempty"`
+	// DiagonalTopLeftToBottomRight, DiagonalBottomLeftToTopRight are the
+	// diagonal borders of the cell.
+	DiagonalTopLeftToBottomRight *Line `xml:"lnTlToBr,omitempty"`
+	DiagonalBottomLeftToTopRight *Line `xml:"lnBlToTr,omitempty"`
+	// NoFill, SolidFill, GradientFill, PatternedFill, GroupFill are the
+	// fill of the cell (one of them).
+	NoFill        *NoFill        `xml:"noFill,omitempty"`
+	SolidFill     *SolidFill     `xml:"solidFill,omitempty"`
+	GradientFill  *GradientFill  `xml:"gradFill,omitempty"`
+	PatternedFill *PatternedFill `xml:"pattFill,omitempty"`
+	GroupFill     *innerXML      `xml:"grpFill,omitempty"`
+	// Headers, ExtLst are preserved as-is.
+	Headers *innerXML `xml:"headers,omitempty"`
+	ExtLst  *innerXML `xml:"extLst,omitempty"`
+}
+
 // TableOptions can be passed to AddTable to set the number of rows and
 // columns, the name, the position and the size of the new table. By default
 // (the zero values of the position and the size) the table is centered on
@@ -91,14 +182,14 @@ func (f *File) AddTable(slideID int, opts *TableOptions) (int, error) {
 		for c := range row.TableCells {
 			cell := &row.TableCells[c]
 			anchor := "ctr"
-			cell.TextBody = &DecodeTextBody{
-				BodyProperties: &DecodeBodyProperties{Anchor: &anchor},
+			cell.TextBody = &TextBody{
+				BodyProperties: &BodyProperties{Anchor: &anchor},
 				ListStyle:      &struct{}{},
-				Paragraph: []DecodeParagraph{{
-					EndParagraphRunProperties: &DecodeRunProperties{Lang: "en-US"},
+				Paragraph: []Paragraph{{
+					EndParagraphRunProperties: &RunProperties{Lang: "en-US"},
 				}},
 			}
-			cell.TableCellProperties = &innerXML{}
+			cell.TableCellProperties = &TableCellProperties{}
 		}
 	}
 
@@ -118,7 +209,7 @@ func (f *File) AddTable(slideID int, opts *TableOptions) (int, error) {
 			CommonNonVisualGraphicFrameProperties: &innerXML{Content: `<a:graphicFrameLocks noGrp="1"/>`},
 			NonVisualProperties:                   &innerXML{},
 		},
-		Xfrm: &DecodeXfrm{
+		Xfrm: &Xfrm{
 			Offset:  &offset,
 			Extents: &extents,
 		},
@@ -145,8 +236,8 @@ func (f *File) AddTable(slideID int, opts *TableOptions) (int, error) {
 // slide id, in the document order of the shape tree. The tables are the
 // graphic frames (p:graphicFrame) with the table (a:tbl), returned by value:
 // edits of the returned slice do not affect the slide.
-func (f *File) GetTables(slideID int) ([]decodeGraphicFrame, error) {
-	var tables []decodeGraphicFrame
+func (f *File) GetTables(slideID int) ([]GraphicFrame, error) {
+	var tables []GraphicFrame
 	slide, err := f.slideReader(slideID)
 	if err != nil {
 		return tables, err
@@ -160,7 +251,7 @@ func (f *File) GetTables(slideID int) ([]decodeGraphicFrame, error) {
 		if _, ok := child.GraphicFrame.tableData(); !ok {
 			continue
 		}
-		tables = append(tables, *child.GraphicFrame)
+		tables = append(tables, toGraphicFrame(*child.GraphicFrame))
 	}
 
 	return tables, nil
@@ -170,18 +261,18 @@ func (f *File) GetTables(slideID int) ([]decodeGraphicFrame, error) {
 // slide id and table id (the id attribute of the p:cNvPr element of the
 // graphic frame that contains the table), the same way GetShapes returns
 // the shapes: the graphic frame is returned by value.
-func (f *File) GetTable(slideID, tableID int) (decodeGraphicFrame, error) {
+func (f *File) GetTable(slideID, tableID int) (GraphicFrame, error) {
 	gf, err := f.tableGraphicFrame(slideID, tableID)
 	if err != nil {
-		return decodeGraphicFrame{}, err
+		return GraphicFrame{}, err
 	}
-	return *gf, nil
+	return toGraphicFrame(*gf), nil
 }
 
 // SetTableCell provides a function to set the text body of the cell of the
 // table by the given slide id, table id, the row and the column of the cell
 // (both start from 0).
-func (f *File) SetTableCell(slideID, tableID, row, col int, textBody DecodeTextBody) error {
+func (f *File) SetTableCell(slideID, tableID, row, col int, textBody TextBody) error {
 	gf, err := f.tableGraphicFrame(slideID, tableID)
 	if err != nil {
 		return err
@@ -196,7 +287,7 @@ func (f *File) SetTableCell(slideID, tableID, row, col int, textBody DecodeTextB
 	}
 
 	if textBody.BodyProperties == nil {
-		textBody.BodyProperties = &DecodeBodyProperties{}
+		textBody.BodyProperties = &BodyProperties{}
 	}
 	table.TableRows[row].TableCells[col].TextBody = &textBody
 	gf.markTableModified()
@@ -224,7 +315,7 @@ func (f *File) SetTableCellText(slideID, tableID, row, col int, text string) err
 
 	cell := &table.TableRows[row].TableCells[col]
 	var (
-		bodyProps *DecodeBodyProperties
+		bodyProps *BodyProperties
 		listStyle *struct{}
 	)
 	if cell.TextBody != nil {
@@ -232,18 +323,43 @@ func (f *File) SetTableCellText(slideID, tableID, row, col int, text string) err
 		listStyle = cell.TextBody.ListStyle
 	}
 	if bodyProps == nil {
-		bodyProps = &DecodeBodyProperties{}
+		bodyProps = &BodyProperties{}
 	}
 	if listStyle == nil {
 		listStyle = &struct{}{}
 	}
-	cell.TextBody = &DecodeTextBody{
+	cell.TextBody = &TextBody{
 		BodyProperties: bodyProps,
 		ListStyle:      listStyle,
-		Paragraph: []DecodeParagraph{{
-			Runs: []DecodeRuns{{Text: text}},
+		Paragraph: []Paragraph{{
+			Runs: []Runs{{Text: text}},
 		}},
 	}
+	gf.markTableModified()
+
+	return nil
+}
+
+// SetTableCellProperties provides a function to set the properties (the
+// a:tcPr element: the borders, the fill and the margins) of the cell of the
+// table by the given slide id, table id, the row and the column of the cell
+// (both start from 0). The nil fields of the properties are not written: the
+// cell keeps the formatting of the table style.
+func (f *File) SetTableCellProperties(slideID, tableID, row, col int, props TableCellProperties) error {
+	gf, err := f.tableGraphicFrame(slideID, tableID)
+	if err != nil {
+		return err
+	}
+	table, ok := gf.tableData()
+	if !ok {
+		return ErrTableNotExist{tableID}
+	}
+	if row < 0 || row >= len(table.TableRows) ||
+		col < 0 || col >= len(table.TableRows[row].TableCells) {
+		return ErrTableCellInvalid{row, col}
+	}
+
+	table.TableRows[row].TableCells[col].TableCellProperties = &props
 	gf.markTableModified()
 
 	return nil

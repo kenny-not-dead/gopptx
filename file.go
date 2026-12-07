@@ -55,42 +55,50 @@ func NewFile(opts ...Options) *File {
 	return f
 }
 
-// Save provides a function to override the presentation with origin path.
-func (f *File) Save(opts ...Options) error {
+// Save provides a function to save the presentation with origin path of the file
+func (f *File) Save() error {
 	if f.Path == "" {
 		return ErrSave
 	}
-	for i := range opts {
-		f.options = &opts[i]
-	}
-	return f.SaveAs(f.Path, *f.options)
+
+	return f.SaveAs(f.Path)
 }
 
 // SaveAs provides a function to create or update to a presentation at the provided path.
-func (f *File) SaveAs(name string, opts ...Options) error {
+func (f *File) SaveAs(name string) error {
 	if len(name) > MaxFilePathLength {
 		return ErrMaxFilePathLength
 	}
-	f.Path = name
-	if _, ok := supportedContentTypes[strings.ToLower(filepath.Ext(f.Path))]; !ok {
+	contentType, ok := supportedContentTypes[strings.ToLower(filepath.Ext(name))]
+	if !ok {
 		return ErrPresentationFileFormat
+	}
+	f.Path = name
+	if err := f.setContentTypePartProjectExtensions(contentType); err != nil {
+		return err
 	}
 	file, err := os.OpenFile(filepath.Clean(name), os.O_WRONLY|os.O_TRUNC|os.O_CREATE, os.ModePerm)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
-	return f.Write(file, opts...)
+	return f.writeZip(file)
+}
+
+// writeZip provides a function to write the zip archive of the presentation
+// to the given writer.
+func (f *File) writeZip(w io.Writer) error {
+	zw := f.ZipWriter(w)
+	if err := f.writeToZip(zw); err != nil {
+		return err
+	}
+	return zw.Close()
 }
 
 // Close closes and cleanup the open temporary file for the presentation.
 func (f *File) Close() error {
 	var firstErr error
 
-	for _, stream := range f.streams {
-		_ = stream.rawData.Close()
-	}
-	f.streams = nil
 	f.tempFiles.Range(func(k, v interface{}) bool {
 		if err := os.Remove(v.(string)); err != nil && firstErr == nil {
 			firstErr = err
@@ -102,88 +110,21 @@ func (f *File) Close() error {
 	return firstErr
 }
 
-// Write provides a function to write to an io.Writer.
-func (f *File) Write(w io.Writer, opts ...Options) error {
-	_, err := f.WriteTo(w, opts...)
-	return err
-}
-
-// WriteTo implements io.WriterTo to write the file.
-func (f *File) WriteTo(w io.Writer, opts ...Options) (int64, error) {
-	for i := range opts {
-		f.options = &opts[i]
-	}
-	if len(f.Path) != 0 {
-		contentType, ok := supportedContentTypes[strings.ToLower(filepath.Ext(f.Path))]
-		if !ok {
-			return 0, ErrPresentationFileFormat
-		}
-		if err := f.setContentTypePartProjectExtensions(contentType); err != nil {
-			return 0, err
-		}
-	}
-	buf, err := f.WriteToBuffer()
-	if err != nil {
-		return 0, err
-	}
-	return buf.WriteTo(w)
-}
-
-// WriteToBuffer provides a function to get bytes.Buffer from the saved file,
-// and it allocates space in memory. Be careful when the file size is large.
-func (f *File) WriteToBuffer() (*bytes.Buffer, error) {
-	buf := new(bytes.Buffer)
-	zw := f.ZipWriter(buf)
-
-	if err := f.writeToZip(zw); err != nil {
-		_ = zw.Close()
-		return buf, err
-	}
-	if err := zw.Close(); err != nil {
-		return buf, err
-	}
-
-	return buf, nil
-}
-
 // writeToZip provides a function to write to ZipWriter.
 func (f *File) writeToZip(zw ZipWriter) error {
 	f.contentTypesWriter()
 	f.presentationWriter()
-	// TODO: MasterWritter
-	// TODO: MasterLayoutWritter
 	f.slideWriter()
 	f.notesSlideWriter()
 	f.relsWriter()
 	f.themeWriter()
 
-	for path, stream := range f.streams {
-		fi, err := zw.Create(path)
-		if err != nil {
-			return err
-		}
-		var from io.Reader
-		if from, err = stream.rawData.Reader(); err != nil {
-			_ = stream.rawData.Close()
-			return err
-		}
-		written, err := io.Copy(fi, from)
-		if err != nil {
-			return err
-		}
-		if written > math.MaxUint32 {
-			f.zip64Entries = append(f.zip64Entries, path)
-		}
-	}
 	var (
 		n                int
 		err              error
 		files, tempFiles []string
 	)
 	f.Pkg.Range(func(path, content interface{}) bool {
-		if _, ok := f.streams[path.(string)]; ok {
-			return true
-		}
 		files = append(files, path.(string))
 		return true
 	})
@@ -282,8 +223,8 @@ func contentTypesEqual(a, b *contentTypes) bool {
 
 // presentationWriter provides a function to save presentation.xml after serialize structure.
 func (f *File) presentationWriter() {
-	newSlideID := func(s decodeSlideID) slideID {
-		return slideID{
+	newSlideID := func(s decodeSlideID) encodeSlideID {
+		return encodeSlideID{
 			SlideID:        s.SlideID,
 			RelationshipID: s.RelationshipID,
 		}
@@ -298,28 +239,28 @@ func (f *File) presentationWriter() {
 		}
 		f.Presentation.DecodeAlternateContent = nil
 
-		slides := make([]slideID, len(f.Presentation.Slides.Slide))
+		slides := make([]encodeSlideID, len(f.Presentation.Slides.Slide))
 
 		for i, s := range f.Presentation.Slides.Slide {
 			slides[i] = newSlideID(s)
 		}
 
-		masters := make([]slideID, len(f.Presentation.MasterSlide.MasterSlide))
+		masters := make([]encodeSlideID, len(f.Presentation.MasterSlide.MasterSlide))
 
 		for i, m := range f.Presentation.MasterSlide.MasterSlide {
 			masters[i] = newSlideID(m)
 		}
 
-		var notesMaster *notesMasterList
+		var notesMaster *encodeNotesMasterList
 		if len(f.Presentation.NotesMaster.NotesMaster.RelationshipID) > 0 {
-			notesMaster = &notesMasterList{
-				NotesMaster: notesMasterID{
+			notesMaster = &encodeNotesMasterList{
+				NotesMaster: encodeNotesMasterID{
 					RelationshipID: f.Presentation.NotesMaster.NotesMaster.RelationshipID,
 				},
 			}
 		}
 
-		output, _ := xml.Marshal(&presentation{
+		output, _ := xml.Marshal(&encodePresentation{
 			XMLName:  f.Presentation.XMLName,
 			XMLNSA:   NameSpaceDrawingML.Value,
 			XMLNSP:   NameSpacePresentationML.Value,
@@ -327,11 +268,11 @@ func (f *File) presentationWriter() {
 			XMLNSP14: NameSpacePowerPointR14.Value,
 			XMLNSP15: NameSpacePowerPointR15.Value,
 			XMLNSMC:  SourceRelationshipCompatibility.Value,
-			MasterSlide: masterSlideList{
+			MasterSlide: encodeMasterSlideList{
 				MasterSlide: masters,
 			},
 			NotesMaster:      notesMaster,
-			Slides:           &slideList{Slide: slides},
+			Slides:           &encodeSlideList{Slide: slides},
 			SlideSize:        f.Presentation.SlideSize,
 			NotesSize:        f.Presentation.NotesSize,
 			DefaultTextStyle: f.Presentation.DefaultTextStyle,
@@ -350,12 +291,9 @@ func replaceRelationshipsBytes(content []byte) []byte {
 	return bytesReplace(content, sourceXmlns, targetXmlns, -1)
 }
 
-// replaceNameSpaceBytes provides a function to replace the XML root element
-// attributes by the given component part path and XML content. The original
-// root element attributes (namespaces and other attributes) captured while
-// reading the part are restored as is, so the serialized part keeps its
-// origin root element. A namespace is added to the restored root element by
-// the addNameSpaces function only when a library feature needs it.
+// replaceNameSpaceBytes restores the origin root element attributes (the
+// namespaces and the other attributes) of the part, so the serialized part
+// keeps its origin root element.
 func (f *File) replaceNameSpaceBytes(path string, content []byte) []byte {
 	attrs, ok := f.xmlAttr.Load(path)
 	if !ok {
@@ -504,33 +442,31 @@ func relationshipsEqual(a, b []relationship) bool {
 
 // newHyperlink provides a function to convert the decode hyperlink to the
 // hyperlink.
-func newHyperlink(dh *DecodeHyperlink) *Hyperlink {
+func newHyperlink(dh *Hyperlink) *encodeHyperlink {
 	if dh == nil {
 		return nil
 	}
 
-	return &Hyperlink{
+	return &encodeHyperlink{
 		ID:      dh.ID,
 		Action:  dh.Action,
 		Tooltip: dh.Tooltip,
 	}
 }
 
-// newGroupShape provides a function to convert the decode group shape (the
-// grpSp element) to the group shape: the children of the group (the shapes,
-// the pictures, the connectors, the graphic frames and the nested groups)
-// are converted in the document order, the groups can be nested.
-func newGroupShape(dg *decodeGroupShape) *GroupShape {
+// newGroupShape provides a function to convert the decode group shape to
+// the encode group shape (the children in the document order).
+func newGroupShape(dg *decodeGroupShape) *encodeGroupShape {
 	if dg == nil {
 		return nil
 	}
 
 	var (
-		shapes        []Shape
-		pictures      []Picture
-		connectors    []Connector
-		graphicFrames []GraphicFrame
-		groups        []GroupShape
+		shapes        []encodeShape
+		pictures      []encodePicture
+		connectors    []encodeConnector
+		graphicFrames []encodeGraphicFrame
+		groups        []encodeGroupShape
 		order         []shapeTreeOrderEntry
 	)
 	for i := range dg.Children {
@@ -555,8 +491,8 @@ func newGroupShape(dg *decodeGroupShape) *GroupShape {
 		}
 	}
 
-	return &GroupShape{
-		ShapeTree: ShapeTree{
+	return &encodeGroupShape{
+		encodeShapeTree: encodeShapeTree{
 			NonVisualGroupShapeProperties: newNonVisualGroupShapeProperties(dg.NonVisualGroupShapeProperties),
 			GroupShapeProperties:          newGroupShapeProperties(dg.GroupShapeProperties),
 			Shape:                         shapes,
@@ -570,15 +506,13 @@ func newGroupShape(dg *decodeGroupShape) *GroupShape {
 }
 
 // newNonVisualProperties provides a function to convert the decode
-// non-visual properties (the nvPr element) to the non-visual properties:
-// the custom data list (the p:custDataLst element, the media reference of
-// the shape in it) and the extension list are preserved as-is.
-func newNonVisualProperties(dnvp *decodeNonVisualProperties) *NonVisualProperties {
+// non-visual properties to the encode non-visual properties.
+func newNonVisualProperties(dnvp *decodeNonVisualProperties) *encodeNonVisualProperties {
 	if dnvp == nil {
 		return nil
 	}
 
-	return &NonVisualProperties{
+	return &encodeNonVisualProperties{
 		Ph:          dnvp.Ph,
 		CustDataLst: dnvp.CustDataLst,
 		ExtLst:      dnvp.ExtLst,
@@ -589,12 +523,12 @@ func newNonVisualProperties(dnvp *decodeNonVisualProperties) *NonVisualPropertie
 // common non-visual properties to the common non-visual properties.
 func newCommonNonVisualProperties(
 	dcnvp *decodeCommonNonVisualProperties,
-) *CommonNonVisualProperties {
+) *encodeCommonNonVisualProperties {
 	if dcnvp == nil {
 		return nil
 	}
 
-	cnvp := &CommonNonVisualProperties{
+	cnvp := &encodeCommonNonVisualProperties{
 		ID:      dcnvp.ID,
 		Name:    dcnvp.Name,
 		Descrip: dcnvp.Descrip,
@@ -603,7 +537,7 @@ func newCommonNonVisualProperties(
 	}
 
 	if dcnvp.HyperlinkClick != nil {
-		cnvp.HyperlinkClick = &Hyperlink{
+		cnvp.HyperlinkClick = &encodeHyperlink{
 			ID:      dcnvp.HyperlinkClick.ID,
 			Action:  dcnvp.HyperlinkClick.Action,
 			Tooltip: dcnvp.HyperlinkClick.Tooltip,
@@ -611,7 +545,7 @@ func newCommonNonVisualProperties(
 	}
 
 	if dcnvp.HyperlinkMouseOver != nil {
-		cnvp.HyperlinkMouseOver = &Hyperlink{
+		cnvp.HyperlinkMouseOver = &encodeHyperlink{
 			ID:      dcnvp.HyperlinkMouseOver.ID,
 			Action:  dcnvp.HyperlinkMouseOver.Action,
 			Tooltip: dcnvp.HyperlinkMouseOver.Tooltip,
@@ -629,12 +563,12 @@ func newCommonNonVisualProperties(
 // non-visual group shape properties to the non-visual group shape properties.
 func newNonVisualGroupShapeProperties(
 	nvgsp *decodeNonVisualGroupShapeProperties,
-) *NonVisualGroupShapeProperties {
+) *encodeNonVisualGroupShapeProperties {
 	if nvgsp == nil {
 		return nil
 	}
 
-	return &NonVisualGroupShapeProperties{
+	return &encodeNonVisualGroupShapeProperties{
 		CommonNonVisualProperties:           newCommonNonVisualProperties(nvgsp.CommonNonVisualProperties),
 		CommonNonVisualGroupShapeProperties: nvgsp.CommonNonVisualGroupShapeProperties,
 		NonVisualProperties:                 newNonVisualProperties(nvgsp.NonVisualProperties),
@@ -643,12 +577,12 @@ func newNonVisualGroupShapeProperties(
 
 // newXfrm provides a function to convert the decode transform to the
 // transform.
-func newXfrm(dx *DecodeXfrm) *Xfrm {
+func newXfrm(dx *Xfrm) *encodeXfrm {
 	if dx == nil {
 		return nil
 	}
 
-	return &Xfrm{
+	return &encodeXfrm{
 		Offset:       dx.Offset,
 		Extents:      dx.Extents,
 		ChildOffset:  dx.ChildOffset,
@@ -661,24 +595,24 @@ func newXfrm(dx *DecodeXfrm) *Xfrm {
 
 // newGroupShapeProperties provides a function to convert the decode group
 // shape properties to the group shape properties.
-func newGroupShapeProperties(c *decodeGroupShapeProperties) *GroupShapeProperties {
+func newGroupShapeProperties(c *decodeGroupShapeProperties) *encodeGroupShapeProperties {
 	if c == nil {
 		return nil
 	}
 
-	return &GroupShapeProperties{
+	return &encodeGroupShapeProperties{
 		Xfrm: newXfrm(c.Xfrm),
 	}
 }
 
 // newPresetGeometry provides a function to convert the decode preset geometry
 // to the preset geometry.
-func newPresetGeometry(dpg *DecodePresetGeometry) *PresetGeometry {
+func newPresetGeometry(dpg *PresetGeometry) *encodePresetGeometry {
 	if dpg == nil {
 		return nil
 	}
 
-	return &PresetGeometry{
+	return &encodePresetGeometry{
 		Preset:          dpg.Preset,
 		AdjustValueList: newAdjustValueList(dpg.AdjustValueList),
 	}
@@ -686,24 +620,24 @@ func newPresetGeometry(dpg *DecodePresetGeometry) *PresetGeometry {
 
 // newAdjustValueList provides a function to convert the decode adjust value
 // list to the adjust value list.
-func newAdjustValueList(davl *DecodeAdjustValueList) *AdjustValueList {
+func newAdjustValueList(davl *AdjustValueList) *encodeAdjustValueList {
 	if davl == nil {
 		return nil
 	}
 
-	return &AdjustValueList{
+	return &encodeAdjustValueList{
 		AdjustValues: davl.AdjustValues,
 	}
 }
 
 // newNormAutofit provides a function to convert the decode normal autofit to
 // the normal autofit.
-func newNormAutofit(dna *DecodeNormAutofit) *NormAutofit {
+func newNormAutofit(dna *NormAutofit) *encodeNormAutofit {
 	if dna == nil {
 		return nil
 	}
 
-	return &NormAutofit{
+	return &encodeNormAutofit{
 		FontScale:              dna.FontScale,
 		LineSpacingReduction:   dna.LineSpacingReduction,
 		SpacingBeforeReduction: dna.SpacingBeforeReduction,
@@ -714,27 +648,25 @@ func newNormAutofit(dna *DecodeNormAutofit) *NormAutofit {
 
 // newPresetTextWarp provides a function to convert the decode preset text
 // warp to the preset text warp.
-func newPresetTextWarp(dptw *DecodePresetTextWarp) *PresetTextWarp {
+func newPresetTextWarp(dptw *PresetTextWarp) *encodePresetTextWarp {
 	if dptw == nil {
 		return nil
 	}
 
-	return &PresetTextWarp{
+	return &encodePresetTextWarp{
 		Preset:          dptw.Preset,
 		AdjustValueList: newAdjustValueList(dptw.AdjustValueList),
 	}
 }
 
 // newSolidFill provides a function to convert the decode solid fill to the
-// solid fill: the color that is not the srgb color (the scheme color, the
-// hsl color or the system color of a loaded presentation, with the color
-// modifiers) is preserved as-is (the raw content of the element).
-func newSolidFill(dsf *DecodeSolidFill) *SolidFill {
+// encode solid fill (the non-srgb color is preserved as-is).
+func newSolidFill(dsf *SolidFill) *encodeSolidFill {
 	if dsf == nil {
 		return nil
 	}
 
-	sf := &SolidFill{
+	sf := &encodeSolidFill{
 		SolidRGBColor: dsf.SolidRGBColor,
 	}
 	if dsf.SolidRGBColor == nil && dsf.Raw != "" {
@@ -745,12 +677,12 @@ func newSolidFill(dsf *DecodeSolidFill) *SolidFill {
 }
 
 // newLine provides a function to convert the decode line to the line.
-func newLine(dl *DecodeLine) *Line {
+func newLine(dl *Line) *encodeLine {
 	if dl == nil {
 		return nil
 	}
 
-	return &Line{
+	return &encodeLine{
 		Width:         dl.Width,
 		Cap:           dl.Cap,
 		Compound:      dl.Compound,
@@ -773,12 +705,12 @@ func newLine(dl *DecodeLine) *Line {
 
 // newRunProperties provides a function to convert the decode run properties
 // to the run properties.
-func newRunProperties(dr *DecodeRunProperties) *RunProperties {
+func newRunProperties(dr *RunProperties) *encodeRunProperties {
 	if dr == nil {
 		return nil
 	}
 
-	rp := &RunProperties{
+	rp := &encodeRunProperties{
 		Bold:               dr.Bold,
 		Italic:             dr.Italic,
 		Lang:               dr.Lang,
@@ -827,10 +759,10 @@ func newRunProperties(dr *DecodeRunProperties) *RunProperties {
 }
 
 // newRuns provides a function to convert the decode runs to the runs.
-func newRuns(r []DecodeRuns) []Runs {
-	runs := make([]Runs, len(r))
+func newRuns(r []Runs) []encodeRuns {
+	runs := make([]encodeRuns, len(r))
 	for i, run := range r {
-		runs[i] = Runs{
+		runs[i] = encodeRuns{
 			RunProperties: newRunProperties(run.RunProperties),
 			Text:          run.Text,
 		}
@@ -841,10 +773,10 @@ func newRuns(r []DecodeRuns) []Runs {
 
 // newBr provides a function to convert the decode line breaks to the line
 // breaks.
-func newBr(b []DecodeBr) []Br {
-	brs := make([]Br, len(b))
+func newBr(b []Br) []encodeBr {
+	brs := make([]encodeBr, len(b))
 	for i, br := range b {
-		brs[i] = Br{
+		brs[i] = encodeBr{
 			RunProperties: newRunProperties(br.RunProperties),
 		}
 	}
@@ -853,10 +785,10 @@ func newBr(b []DecodeBr) []Br {
 }
 
 // newField provides a function to convert the decode fields to the fields.
-func newField(fld []DecodeField) []Field {
-	fields := make([]Field, len(fld))
+func newField(fld []Field) []encodeField {
+	fields := make([]encodeField, len(fld))
 	for i, f := range fld {
-		fields[i] = Field{
+		fields[i] = encodeField{
 			ID:            f.ID,
 			Type:          f.Type,
 			RunProperties: newRunProperties(f.RunProperties),
@@ -869,69 +801,69 @@ func newField(fld []DecodeField) []Field {
 
 // newParagraphProperties provides a function to convert the decode paragraph
 // properties to the paragraph properties.
-func newParagraphProperties(dpp *DecodeParagraphProperties) *ParagraphProperties {
+func newParagraphProperties(dpp *ParagraphProperties) *encodeParagraphProperties {
 	if dpp == nil {
 		return nil
 	}
 
-	var lineSpacing *LineSpacing
+	var lineSpacing *encodeLineSpacing
 	if dpp.LineSpacing != nil {
-		lineSpacing = &LineSpacing{
+		lineSpacing = &encodeLineSpacing{
 			SpacingPercent: dpp.LineSpacing.SpacingPercent,
 			SpacingPts:     dpp.LineSpacing.SpacingPts,
 		}
 	}
 
-	newSpacingChange := func(dsc *DecodeSpacingChange) *SpacingChange {
+	newSpacingChange := func(dsc *SpacingChange) *encodeSpacingChange {
 		if dsc == nil {
 			return nil
 		}
 
-		return &SpacingChange{
+		return &encodeSpacingChange{
 			SpacingPercent: dsc.SpacingPercent,
 			SpacingPts:     dsc.SpacingPts,
 		}
 	}
 
-	newBulletFont := func(dbf *DecodeBulletFont) *BulletFont {
+	newBulletFont := func(dbf *BulletFont) *encodeBulletFont {
 		if dbf == nil {
 			return nil
 		}
 
-		return &BulletFont{
+		return &encodeBulletFont{
 			Typeface: dbf.Typeface,
 		}
 	}
-	newBulletCharacter := func(dbc *DecodeBulletCharacter) *BulletCharacter {
+	newBulletCharacter := func(dbc *BulletCharacter) *encodeBulletCharacter {
 		if dbc == nil {
 			return nil
 		}
 
-		return &BulletCharacter{
+		return &encodeBulletCharacter{
 			Char: dbc.Char,
 		}
 	}
-	newBulletAutoNumber := func(dbn *DecodeBulletAutoNumber) *BulletAutoNumber {
+	newBulletAutoNumber := func(dbn *BulletAutoNumber) *encodeBulletAutoNumber {
 		if dbn == nil {
 			return nil
 		}
 
-		return &BulletAutoNumber{
+		return &encodeBulletAutoNumber{
 			Type:    dbn.Type,
 			StartAt: dbn.StartAt,
 		}
 	}
-	newTabList := func(dtl *DecodeTabList) *TabList {
+	newTabList := func(dtl *TabList) *encodeTabList {
 		if dtl == nil {
 			return nil
 		}
 
-		return &TabList{
+		return &encodeTabList{
 			Tabs: dtl.Tabs,
 		}
 	}
 
-	return &ParagraphProperties{
+	return &encodeParagraphProperties{
 		Indent:              dpp.Indent,
 		Lvl:                 dpp.Lvl,
 		MarL:                dpp.MarL,
@@ -964,12 +896,12 @@ func newParagraphProperties(dpp *DecodeParagraphProperties) *ParagraphProperties
 
 // newTextStyles provides a function to convert the decode text styles of the
 // slide master to the text styles part of the slide master part.
-func newTextStyles(dts *DecodeTextStyles) *textStylesPart {
+func newTextStyles(dts *TextStyles) *textStylesPart {
 	if dts == nil {
 		return nil
 	}
 
-	newTextStyle := func(dst *DecodeTextStyle) *textStyle {
+	newTextStyle := func(dst *TextStyle) *textStyle {
 		if dst == nil {
 			return nil
 		}
@@ -997,14 +929,14 @@ func newTextStyles(dts *DecodeTextStyles) *textStylesPart {
 
 // newTextBody provides a function to convert the decode text body to the text
 // body.
-func newTextBody(dt *DecodeTextBody) *TextBody {
+func newTextBody(dt *TextBody) *encodeTextBody {
 	if dt == nil {
 		return nil
 	}
 
-	paragraphs := make([]Paragraph, len(dt.Paragraph))
+	paragraphs := make([]encodeParagraph, len(dt.Paragraph))
 	for i, p := range dt.Paragraph {
-		paragraphs[i] = Paragraph{
+		paragraphs[i] = encodeParagraph{
 			ParagraphProperties:       newParagraphProperties(p.ParagraphProperties),
 			Runs:                      newRuns(p.Runs),
 			Breaks:                    newBr(p.Breaks),
@@ -1014,9 +946,9 @@ func newTextBody(dt *DecodeTextBody) *TextBody {
 		}
 	}
 
-	var bodyProperties *BodyProperties
+	var bodyProperties *encodeBodyProperties
 	if dt.BodyProperties != nil {
-		bodyProperties = &BodyProperties{
+		bodyProperties = &encodeBodyProperties{
 			AnchorCtr:        dt.BodyProperties.AnchorCtr,
 			Anchor:           dt.BodyProperties.Anchor,
 			BIns:             dt.BodyProperties.BIns,
@@ -1046,7 +978,7 @@ func newTextBody(dt *DecodeTextBody) *TextBody {
 		}
 	}
 
-	return &TextBody{
+	return &encodeTextBody{
 		BodyProperties: bodyProperties,
 		ListStyle:      dt.ListStyle,
 		Paragraph:      paragraphs,
@@ -1055,12 +987,12 @@ func newTextBody(dt *DecodeTextBody) *TextBody {
 
 // newShapeProperties provides a function to convert the decode shape
 // properties to the shape properties.
-func newShapeProperties(dsp *DecodeShapeProperties) *ShapeProperties {
+func newShapeProperties(dsp *ShapeProperties) *encodeShapeProperties {
 	if dsp == nil {
 		return nil
 	}
 
-	return &ShapeProperties{
+	return &encodeShapeProperties{
 		Xfrm:           newXfrm(dsp.Xfrm),
 		CustomGeometry: dsp.CustomGeometry,
 		PresetGeometry: newPresetGeometry(dsp.PresetGeometry),
@@ -1081,25 +1013,25 @@ func newShapeProperties(dsp *DecodeShapeProperties) *ShapeProperties {
 
 // newNonVisualShapeProperties provides a function to convert the decode
 // non-visual shape properties to the non-visual shape properties.
-func newNonVisualShapeProperties(dnsp *decodeNonVisualShapeProperties) *NonVisualShapeProperties {
+func newNonVisualShapeProperties(dnsp *decodeNonVisualShapeProperties) *encodeNonVisualShapeProperties {
 	if dnsp == nil {
 		return nil
 	}
 
-	var commonNonVisualShapeProperties *CommonNonVisualShapeProperties
+	var commonNonVisualShapeProperties *encodeCommonNonVisualShapeProperties
 	if dnsp.CommonNonVisualShapeProperties != nil {
-		commonNonVisualShapeProperties = &CommonNonVisualShapeProperties{
+		commonNonVisualShapeProperties = &encodeCommonNonVisualShapeProperties{
 			ShapeLocks: dnsp.CommonNonVisualShapeProperties.ShapeLocks,
 			TxBox:      boolToXMLBool(dnsp.CommonNonVisualShapeProperties.TxBox),
 		}
 	}
 
-	var nonVisualProperties *NonVisualProperties
+	var nonVisualProperties *encodeNonVisualProperties
 	if dnsp.NonVisualProperties != nil {
 		nonVisualProperties = newNonVisualProperties(dnsp.NonVisualProperties)
 	}
 
-	return &NonVisualShapeProperties{
+	return &encodeNonVisualShapeProperties{
 		CommonNonVisualProperties:      newCommonNonVisualProperties(dnsp.CommonNonVisualProperties),
 		CommonNonVisualShapeProperties: commonNonVisualShapeProperties,
 		NonVisualProperties:            nonVisualProperties,
@@ -1107,8 +1039,8 @@ func newNonVisualShapeProperties(dnsp *decodeNonVisualShapeProperties) *NonVisua
 }
 
 // newShape provides a function to convert the decode shape to the shape.
-func newShape(ds decodeShape) Shape {
-	return Shape{
+func newShape(ds decodeShape) encodeShape {
+	return encodeShape{
 		NonVisualShapeProperties: newNonVisualShapeProperties(ds.NonVisualShapeProperties),
 		ShapeProperties:          newShapeProperties(ds.ShapeProperties),
 		Style:                    ds.Style,
@@ -1117,10 +1049,10 @@ func newShape(ds decodeShape) Shape {
 }
 
 // newPicture provides a function to convert the decode picture to the picture.
-func newPicture(dp decodePicture) Picture {
-	pic := Picture{}
+func newPicture(dp decodePicture) encodePicture {
+	pic := encodePicture{}
 	if dp.NonVisualPictureProperties != nil {
-		pic.NonVisualPictureProperties = &NonVisualPictureProperties{
+		pic.NonVisualPictureProperties = &encodeNonVisualPictureProperties{
 			CommonNonVisualProperties:        newCommonNonVisualProperties(dp.NonVisualPictureProperties.CommonNonVisualProperties),
 			CommonNonVisualPictureProperties: newCommonNonVisualPictureProperties(dp.NonVisualPictureProperties.CommonNonVisualPictureProperties),
 			NonVisualProperties:              newNonVisualProperties(dp.NonVisualPictureProperties.NonVisualProperties),
@@ -1157,12 +1089,12 @@ func newPicture(dp decodePicture) Picture {
 // picture properties.
 func newCommonNonVisualPictureProperties(
 	dc *decodeCommonNonVisualPictureProperties,
-) *CommonNonVisualPictureProperties {
+) *encodeCommonNonVisualPictureProperties {
 	if dc == nil {
 		return nil
 	}
 
-	cnvp := &CommonNonVisualPictureProperties{
+	cnvp := &encodeCommonNonVisualPictureProperties{
 		PreferRelativeResize: dc.PreferRelativeResize,
 	}
 
@@ -1187,10 +1119,10 @@ func newSlideDataExtLst(raw *innerXML) *ExtLst {
 
 // newConnector provides a function to convert the decode connector to the
 // connector.
-func newConnector(dc decodeConnector) Connector {
-	conn := Connector{}
+func newConnector(dc decodeConnector) encodeConnector {
+	conn := encodeConnector{}
 	if dc.NonVisualConnectorProperties != nil {
-		conn.NonVisualConnectorProperties = &NonVisualConnectorProperties{
+		conn.NonVisualConnectorProperties = &encodeNonVisualConnectorProperties{
 			CommonNonVisualProperties:          newCommonNonVisualProperties(dc.NonVisualConnectorProperties.CommonNonVisualProperties),
 			CommonNonVisualConnectorProperties: dc.NonVisualConnectorProperties.CommonNonVisualConnectorProperties,
 			NonVisualProperties:                newNonVisualProperties(dc.NonVisualConnectorProperties.NonVisualProperties),
@@ -1204,14 +1136,14 @@ func newConnector(dc decodeConnector) Connector {
 // newBG provides a function to convert the decode background to the
 // background: the fills that are not the srgb color and the effects are
 // preserved as-is (the raw content of the element).
-func newBG(db *DecodeBackground) *bg {
+func newBG(db *Background) *encodeBackground {
 	if db == nil {
 		return nil
 	}
 
-	var bgProps *bgProperties
+	var bgProps *encodeBGProperties
 	if db.BGProperties != nil {
-		bgProps = &bgProperties{
+		bgProps = &encodeBGProperties{
 			NoFill:        db.BGProperties.NoFill,
 			SolidFill:     newSolidFill(db.BGProperties.SolidFill),
 			GradientFill:  db.BGProperties.GradientFill,
@@ -1224,10 +1156,296 @@ func newBG(db *DecodeBackground) *bg {
 		}
 	}
 
-	return &bg{
+	return &encodeBackground{
 		BGProperties: bgProps,
 		BGRef:        db.BGRef,
 	}
+}
+
+// toShape provides a function to convert the decode shape to the public
+// shape: the shape properties and the text body of the decode shape are the
+// public types already, they are returned as-is.
+func toShape(d decodeShape) Shape {
+	return Shape{
+		NonVisualShapeProperties: toNonVisualShapeProperties(d.NonVisualShapeProperties),
+		ShapeProperties:          d.ShapeProperties,
+		Style:                    d.Style,
+		TextBody:                 d.TextBody,
+	}
+}
+
+// toNonVisualShapeProperties provides a function to convert the decode
+// non-visual shape properties to the public non-visual shape properties.
+func toNonVisualShapeProperties(d *decodeNonVisualShapeProperties) *NonVisualShapeProperties {
+	if d == nil {
+		return nil
+	}
+
+	var commonNonVisualShapeProperties *CommonNonVisualShapeProperties
+	if d.CommonNonVisualShapeProperties != nil {
+		commonNonVisualShapeProperties = &CommonNonVisualShapeProperties{
+			TxBox:      boolToXMLBool(d.CommonNonVisualShapeProperties.TxBox),
+			ShapeLocks: d.CommonNonVisualShapeProperties.ShapeLocks,
+		}
+	}
+
+	return &NonVisualShapeProperties{
+		CommonNonVisualProperties:      toCommonNonVisualProperties(d.CommonNonVisualProperties),
+		CommonNonVisualShapeProperties: commonNonVisualShapeProperties,
+		NonVisualProperties:            toNonVisualProperties(d.NonVisualProperties),
+	}
+}
+
+// toCommonNonVisualProperties provides a function to convert the decode
+// common non-visual properties to the public type.
+func toCommonNonVisualProperties(d *decodeCommonNonVisualProperties) *CommonNonVisualProperties {
+	if d == nil {
+		return nil
+	}
+
+	return &CommonNonVisualProperties{
+		ID:                 d.ID,
+		Name:               d.Name,
+		Descrip:            d.Descrip,
+		Hidden:             d.Hidden,
+		Title:              d.Title,
+		HyperlinkClick:     d.HyperlinkClick,
+		HyperlinkMouseOver: d.HyperlinkMouseOver,
+		ExtLst:             newSlideDataExtLst(d.ExtLst),
+	}
+}
+
+// toNonVisualProperties provides a function to convert the decode
+// non-visual properties (the nvPr element) to the public type.
+func toNonVisualProperties(d *decodeNonVisualProperties) *NonVisualProperties {
+	if d == nil {
+		return nil
+	}
+
+	return &NonVisualProperties{
+		Ph:          d.Ph,
+		CustDataLst: d.CustDataLst,
+		ExtLst:      d.ExtLst,
+	}
+}
+
+// toPicture provides a function to convert the decode picture to the public
+// picture.
+func toPicture(d decodePicture) Picture {
+	pic := Picture{
+		ShapeProperties: d.ShapeProperties,
+	}
+	if d.NonVisualPictureProperties != nil {
+		pic.NonVisualPictureProperties = &NonVisualPictureProperties{
+			CommonNonVisualProperties: toCommonNonVisualProperties(d.NonVisualPictureProperties.CommonNonVisualProperties),
+			NonVisualProperties:       toNonVisualProperties(d.NonVisualPictureProperties.NonVisualProperties),
+		}
+		if d.NonVisualPictureProperties.CommonNonVisualPictureProperties != nil {
+			c := d.NonVisualPictureProperties.CommonNonVisualPictureProperties
+			pic.NonVisualPictureProperties.CommonNonVisualPictureProperties = &CommonNonVisualPictureProperties{
+				PreferRelativeResize: c.PreferRelativeResize,
+			}
+			if c.PicLocks != nil {
+				pic.NonVisualPictureProperties.CommonNonVisualPictureProperties.PicLocks = &PicLocks{
+					NoChangeAspect: c.PicLocks.NoChangeAspect,
+				}
+			}
+		}
+	}
+	if d.BlipFill != nil {
+		pic.BlipFill = &BlipFill{}
+		if d.BlipFill.Blip != nil {
+			pic.BlipFill.Blip = &Blip{
+				Embed:       d.BlipFill.Blip.Embed,
+				AlphaModFix: d.BlipFill.Blip.AlphaModFix,
+			}
+		}
+		if d.BlipFill.SrcRect != nil {
+			pic.BlipFill.SrcRect = &SrcRect{
+				Left:   d.BlipFill.SrcRect.Left,
+				Top:    d.BlipFill.SrcRect.Top,
+				Right:  d.BlipFill.SrcRect.Right,
+				Bottom: d.BlipFill.SrcRect.Bottom,
+			}
+		}
+		if d.BlipFill.Stretch != nil && d.BlipFill.Stretch.FillRect != nil {
+			pic.BlipFill.Stretch = &Stretch{
+				FillRect: d.BlipFill.Stretch.FillRect,
+			}
+		}
+	}
+
+	return pic
+}
+
+// toConnector provides a function to convert the decode connector to the
+// public connector.
+func toConnector(d decodeConnector) Connector {
+	conn := Connector{
+		ShapeProperties: d.ShapeProperties,
+	}
+	if d.NonVisualConnectorProperties != nil {
+		conn.NonVisualConnectorProperties = &NonVisualConnectorProperties{
+			CommonNonVisualProperties:          toCommonNonVisualProperties(d.NonVisualConnectorProperties.CommonNonVisualProperties),
+			CommonNonVisualConnectorProperties: d.NonVisualConnectorProperties.CommonNonVisualConnectorProperties,
+			NonVisualProperties:                toNonVisualProperties(d.NonVisualConnectorProperties.NonVisualProperties),
+		}
+	}
+
+	return conn
+}
+
+// toGroupShape provides a function to convert the decode group shape to the
+// public group shape (the children in the document order).
+func toGroupShape(d *decodeGroupShape) *GroupShape {
+	if d == nil {
+		return nil
+	}
+
+	g := &GroupShape{
+		NonVisualGroupShapeProperties: toNonVisualGroupShapeProperties(d.NonVisualGroupShapeProperties),
+		GroupShapeProperties:          toGroupShapeProperties(d.GroupShapeProperties),
+	}
+	for i := range d.Children {
+		child := &d.Children[i]
+		switch {
+		case child.Shape != nil:
+			g.Shape = append(g.Shape, toShape(*child.Shape))
+		case child.Picture != nil:
+			g.Picture = append(g.Picture, toPicture(*child.Picture))
+		case child.Connector != nil:
+			g.Connector = append(g.Connector, toConnector(*child.Connector))
+		case child.GraphicFrame != nil:
+			g.GraphicFrame = append(g.GraphicFrame, toGraphicFrame(*child.GraphicFrame))
+		case child.GroupShape != nil:
+			if nested := toGroupShape(child.GroupShape); nested != nil {
+				g.GroupShape = append(g.GroupShape, *nested)
+			}
+		}
+	}
+
+	return g
+}
+
+// toNonVisualGroupShapeProperties provides a function to convert the decode
+// non-visual group shape properties to the public non-visual group shape
+// properties.
+func toNonVisualGroupShapeProperties(d *decodeNonVisualGroupShapeProperties) *NonVisualGroupShapeProperties {
+	if d == nil {
+		return nil
+	}
+
+	return &NonVisualGroupShapeProperties{
+		CommonNonVisualProperties:           toCommonNonVisualProperties(d.CommonNonVisualProperties),
+		CommonNonVisualGroupShapeProperties: d.CommonNonVisualGroupShapeProperties,
+		NonVisualProperties:                 toNonVisualProperties(d.NonVisualProperties),
+	}
+}
+
+// toGroupShapeProperties provides a function to convert the decode group
+// shape properties to the public group shape properties: the transform is
+// the public type already, it is returned as-is.
+func toGroupShapeProperties(d *decodeGroupShapeProperties) *GroupShapeProperties {
+	if d == nil {
+		return nil
+	}
+
+	return &GroupShapeProperties{
+		Xfrm: d.Xfrm,
+	}
+}
+
+// toGraphicFrame provides a function to convert the decode graphic frame to
+// the public graphic frame.
+func toGraphicFrame(d decodeGraphicFrame) GraphicFrame {
+	gf := GraphicFrame{
+		Xfrm: d.Xfrm,
+	}
+	if d.NonVisualGraphicFrameProperties != nil {
+		gf.NonVisualGraphicFrameProperties = &NonVisualGraphicFrameProperties{
+			CommonNonVisualProperties:             toCommonNonVisualProperties(d.NonVisualGraphicFrameProperties.CommonNonVisualProperties),
+			CommonNonVisualGraphicFrameProperties: d.NonVisualGraphicFrameProperties.CommonNonVisualGraphicFrameProperties,
+			NonVisualProperties:                   d.NonVisualGraphicFrameProperties.NonVisualProperties,
+		}
+	}
+	if d.Graphic != nil && d.Graphic.GraphicData != nil {
+		gf.Graphic = &Graphic{
+			GraphicData: toGraphicData(d.Graphic.GraphicData),
+		}
+	}
+
+	return gf
+}
+
+// toGraphicData provides a function to convert the decode graphic data to
+// the public graphic data (the table and the chart reference).
+func toGraphicData(d *decodeGraphicData) *GraphicData {
+	if d == nil {
+		return nil
+	}
+
+	gd := &GraphicData{
+		URI:           d.URI,
+		RawContent:    d.RawContent,
+		TableModified: d.TableModified,
+	}
+	if d.Table != nil {
+		gd.TableData = toTableData(d.Table)
+	}
+	if d.Chart != nil {
+		gd.ChartRef = &ChartRef{
+			XMLNSC: NameSpaceDrawingMLChart.Value,
+			XMLNSR: SourceRelationship.Value,
+			ID:     d.Chart.ID,
+		}
+	}
+
+	return gd
+}
+
+// toTableData provides a function to convert the decode table to the public
+// table data: the text body of the cell is the public type already, it is
+// returned as-is.
+func toTableData(dt *decodeTable) *TableData {
+	if dt == nil {
+		return nil
+	}
+
+	td := &TableData{TableRows: make([]TableRow, len(dt.TableRows))}
+	if dt.TableProperties != nil {
+		td.TableProperties = &TableProperties{
+			FirstRow:     dt.TableProperties.FirstRow,
+			BandRow:      dt.TableProperties.BandRow,
+			TableStyleID: dt.TableProperties.TableStyleID,
+		}
+	}
+	if dt.TableGrid != nil {
+		grid := &TableGrid{GridCols: make([]GridCol, len(dt.TableGrid.GridCols))}
+		for i := range dt.TableGrid.GridCols {
+			grid.GridCols[i] = GridCol{Width: dt.TableGrid.GridCols[i].Width}
+		}
+		td.TableGrid = grid
+	}
+	for i := range dt.TableRows {
+		row := &dt.TableRows[i]
+		td.TableRows[i] = TableRow{
+			Height:     row.Height,
+			TableCells: make([]TableCell, len(row.TableCells)),
+		}
+		for j := range row.TableCells {
+			cell := &row.TableCells[j]
+			td.TableRows[i].TableCells[j] = TableCell{
+				GridSpan:            cell.GridSpan,
+				RowSpan:             cell.RowSpan,
+				HMerge:              cell.HMerge,
+				VMerge:              cell.VMerge,
+				TextBody:            cell.TextBody,
+				TableCellProperties: cell.TableCellProperties,
+			}
+		}
+	}
+
+	return td
 }
 
 // slideWriter provides a function to save ppt/slides/slide%d.xml after
@@ -1247,11 +1465,11 @@ func (f *File) slideWriter() {
 			// children (the z-order) is recorded in the order of the shape
 			// tree and is preserved on save
 			var (
-				shapes        []Shape
-				pictures      []Picture
-				connectors    []Connector
-				graphicFrames []GraphicFrame
-				groups        []GroupShape
+				shapes        []encodeShape
+				pictures      []encodePicture
+				connectors    []encodeConnector
+				graphicFrames []encodeGraphicFrame
+				groups        []encodeGroupShape
 				order         []shapeTreeOrderEntry
 			)
 			for i := range ds.CommonSlideData.ShapeTree.Children {
@@ -1284,9 +1502,9 @@ func (f *File) slideWriter() {
 				}
 			}
 
-			var clrMapOverride *ColorMapOverride
+			var clrMapOverride *encodeColorMapOverride
 			if ds.ColorMapOverride != nil {
-				clrMapOverride = &ColorMapOverride{
+				clrMapOverride = &encodeColorMapOverride{
 					MasterColorMapping: ds.ColorMapOverride.MasterClrMapping,
 				}
 			}
@@ -1294,7 +1512,7 @@ func (f *File) slideWriter() {
 			transition := ds.Transition
 			timing := ds.Timing
 
-			output, _ := xml.Marshal(&Slide{
+			output, _ := xml.Marshal(&encodeSlide{
 				XMLName:  ds.XMLName,
 				XMLNSA:   NameSpaceDrawingML.Value,
 				XMLNSP:   NameSpacePresentationML.Value,
@@ -1302,10 +1520,10 @@ func (f *File) slideWriter() {
 				XMLNSP14: NameSpacePowerPointR14.Value,
 				XMLNSP15: NameSpacePowerPointR15.Value,
 				XMLNSMC:  SourceRelationshipCompatibility.Value,
-				CommonSlideData: SlideData{
+				CommonSlideData: encodeSlideData{
 					Name:       ds.CommonSlideData.Name,
 					Background: newBG(ds.CommonSlideData.Background),
-					ShapeTree: ShapeTree{
+					ShapeTree: encodeShapeTree{
 						NonVisualGroupShapeProperties: newNonVisualGroupShapeProperties(ds.CommonSlideData.ShapeTree.NonVisualGroupShapeProperties),
 						GroupShapeProperties:          newGroupShapeProperties(ds.CommonSlideData.ShapeTree.GroupShapeProperties),
 						Shape:                         shapes,
@@ -1354,25 +1572,25 @@ func (f *File) notesSlideWriter() {
 				}
 			}
 
-			var clrMapOverride *ColorMapOverride
+			var clrMapOverride *encodeColorMapOverride
 			if ns.ColorMapOverride != nil {
-				clrMapOverride = &ColorMapOverride{
+				clrMapOverride = &encodeColorMapOverride{
 					MasterColorMapping: ns.ColorMapOverride.MasterClrMapping,
 				}
 			}
 
-			shapes := make([]Shape, len(ns.CommonSlideData.ShapeTree.Shape))
+			shapes := make([]encodeShape, len(ns.CommonSlideData.ShapeTree.Shape))
 			for i, shape := range ns.CommonSlideData.ShapeTree.Shape {
 				shapes[i] = newShape(shape)
 			}
 
-			output, _ := xml.Marshal(&NotesSlide{
+			output, _ := xml.Marshal(&encodeNotesSlide{
 				XMLName: ns.XMLName,
 				XMLNSA:  NameSpaceDrawingML.Value,
 				XMLNSP:  NameSpacePresentationML.Value,
 				XMLNSR:  SourceRelationship.Value,
-				CommonSlideData: NotesSlideData{
-					ShapeTree: NotesShapeTree{
+				CommonSlideData: encodeNotesSlideData{
+					ShapeTree: encodeNotesShapeTree{
 						NonVisualGroupShapeProperties: newNonVisualGroupShapeProperties(ns.CommonSlideData.ShapeTree.NonVisualGroupShapeProperties),
 						GroupShapeProperties:          newGroupShapeProperties(ns.CommonSlideData.ShapeTree.GroupShapeProperties),
 						Shape:                         shapes,

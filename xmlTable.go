@@ -20,19 +20,16 @@ const graphicDataURITable = "http://schemas.openxmlformats.org/drawingml/2006/ta
 // a:graphicData element that contains the chart reference (c:chart).
 const graphicDataURIChart = "http://schemas.openxmlformats.org/drawingml/2006/chart"
 
-// decodeGraphicFrame directly maps the p:graphicFrame element of the shape
-// tree: the graphic frame of the slide that contains the table (a:tbl) or
-// the other graphic content (for example the chart).
+// decodeGraphicFrame directly maps the graphicFrame element of the shape
+// tree (the table or the chart container).
 type decodeGraphicFrame struct {
 	NonVisualGraphicFrameProperties *decodeNonVisualGraphicFrameProperties `xml:"nvGraphicFramePr"`
-	Xfrm                            *DecodeXfrm                            `xml:"xfrm"`
+	Xfrm                            *Xfrm                                  `xml:"xfrm"`
 	Graphic                         *decodeGraphic                         `xml:"graphic"`
 }
 
 // decodeNonVisualGraphicFrameProperties directly maps the nvGraphicFramePr
-// element of the graphic frame. The cNvGraphicFramePr element (the
-// a:graphicFrameLocks element) and the nvPr element are kept as-is (raw),
-// the same way the other content that is not modeled is kept.
+// element of the graphic frame.
 type decodeNonVisualGraphicFrameProperties struct {
 	CommonNonVisualProperties             *decodeCommonNonVisualProperties `xml:"cNvPr"`
 	CommonNonVisualGraphicFrameProperties *innerXML                        `xml:"cNvGraphicFramePr,omitempty"`
@@ -43,10 +40,8 @@ type decodeGraphic struct {
 	GraphicData *decodeGraphicData `xml:"graphicData"`
 }
 
-// decodeGraphicData directly maps the graphicData element of the graphic.
-// The raw content of the element is captured on load and is written back
-// as-is on save when the table is not modified, so the graphic data content
-// that is not modeled (for example the chart) is preserved on the round trip.
+// decodeGraphicData directly maps the graphicData element of the graphic:
+// the raw content that is not modeled is preserved on the round trip.
 type decodeGraphicData struct {
 	URI   string `xml:"uri,attr"`
 	Table *decodeTable
@@ -62,9 +57,8 @@ type decodeGraphicData struct {
 	TableModified bool `xml:"-"`
 }
 
-// decodeChart directly maps the c:chart element of the graphic data: the
-// reference to the chart part by the relationship id (the r:id attribute)
-// in the slide rels part.
+// decodeChart directly maps the chart element of the graphic data (the
+// reference to the chart part).
 type decodeChart struct {
 	ID string `xml:"id,attr"`
 }
@@ -144,44 +138,42 @@ type decodeTableRow struct {
 	TableCells []decodeTableCell `xml:"tc"`
 }
 
-// decodeTableCell directly maps the tc element of the table row. The tcPr
-// element (the cell properties: the borders, the fill and the margins) is
-// kept as-is (raw).
+// decodeTableCell directly maps the tc element of the table row.
 type decodeTableCell struct {
-	GridSpan            *int            `xml:"gridSpan,attr,omitempty"`
-	RowSpan             *int            `xml:"rowSpan,attr,omitempty"`
-	HMerge              *bool           `xml:"hMerge,attr,omitempty"`
-	VMerge              *bool           `xml:"vMerge,attr,omitempty"`
-	TextBody            *DecodeTextBody `xml:"txBody"`
-	TableCellProperties *innerXML       `xml:"tcPr,omitempty"`
+	GridSpan            *int                 `xml:"gridSpan,attr,omitempty"`
+	RowSpan             *int                 `xml:"rowSpan,attr,omitempty"`
+	HMerge              *bool                `xml:"hMerge,attr,omitempty"`
+	VMerge              *bool                `xml:"vMerge,attr,omitempty"`
+	TextBody            *TextBody            `xml:"txBody"`
+	TableCellProperties *TableCellProperties `xml:"tcPr,omitempty"`
 }
 
 // GraphicFrame directly maps the p:graphicFrame element of the shape tree:
 // the graphic frame of the slide that contains the table (a:tbl).
-type GraphicFrame struct {
-	NonVisualGraphicFrameProperties *NonVisualGraphicFrameProperties `xml:"p:nvGraphicFramePr"`
-	Xfrm                            *Xfrm                            `xml:"p:xfrm"`
-	Graphic                         *Graphic                         `xml:"a:graphic"`
+type encodeGraphicFrame struct {
+	NonVisualGraphicFrameProperties *encodeNonVisualGraphicFrameProperties `xml:"p:nvGraphicFramePr"`
+	Xfrm                            *encodeXfrm                            `xml:"p:xfrm"`
+	Graphic                         *encodeGraphic                         `xml:"a:graphic"`
 }
 
 // NonVisualGraphicFrameProperties defines the non-visual properties of the
 // graphic frame (p:nvGraphicFramePr).
-type NonVisualGraphicFrameProperties struct {
-	CommonNonVisualProperties             *CommonNonVisualProperties `xml:"p:cNvPr"`
-	CommonNonVisualGraphicFrameProperties *innerXML                  `xml:"p:cNvGraphicFramePr,omitempty"`
-	NonVisualProperties                   *innerXML                  `xml:"p:nvPr,omitempty"`
+type encodeNonVisualGraphicFrameProperties struct {
+	CommonNonVisualProperties             *encodeCommonNonVisualProperties `xml:"p:cNvPr"`
+	CommonNonVisualGraphicFrameProperties *innerXML                        `xml:"p:cNvGraphicFramePr,omitempty"`
+	NonVisualProperties                   *innerXML                        `xml:"p:nvPr,omitempty"`
 }
 
 // Graphic directly maps the a:graphic element of the graphic frame.
-type Graphic struct {
-	GraphicData *GraphicData `xml:"a:graphicData"`
+type encodeGraphic struct {
+	GraphicData *encodeGraphicData `xml:"a:graphicData"`
 }
 
 // GraphicData directly maps the a:graphicData element of the graphic.
-type GraphicData struct {
-	URI       string     `xml:"-"`
-	TableData *TableData `xml:"a:tbl"`
-	ChartRef  *ChartRef  `xml:"-"`
+type encodeGraphicData struct {
+	URI       string           `xml:"-"`
+	TableData *encodeTableData `xml:"a:tbl"`
+	ChartRef  *ChartRef        `xml:"-"`
 
 	// RawContent is the raw content of the element; on save it is written
 	// back as-is when the table is not modified, so the graphic data
@@ -200,7 +192,7 @@ type rawGraphicData struct {
 // MarshalXML writes the graphic data element: the table from the model when
 // the table is modified, the chart reference of the new graphic frame from
 // the model, the raw content as-is otherwise.
-func (g GraphicData) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+func (g encodeGraphicData) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	start.Name = xml.Name{Local: "a:graphicData"}
 	if g.TableData != nil && g.TableModified {
 		start.Attr = []xml.Attr{{Name: xml.Name{Local: "uri"}, Value: g.URI}}
@@ -237,15 +229,15 @@ type ChartRef struct {
 
 // TableData directly maps the a:tbl element of the graphic data: the table
 // properties, the grid (the widths of the columns) and the rows.
-type TableData struct {
-	TableProperties *TableProperties `xml:"a:tblPr"`
-	TableGrid       *TableGrid       `xml:"a:tblGrid"`
-	TableRows       []TableRow       `xml:"a:tr"`
+type encodeTableData struct {
+	TableProperties *encodeTableProperties `xml:"a:tblPr"`
+	TableGrid       *encodeTableGrid       `xml:"a:tblGrid"`
+	TableRows       []encodeTableRow       `xml:"a:tr"`
 }
 
 // TableProperties defines the table properties (a:tblPr) element: the flags
 // of the first row and the banded rows, and the id of the table style.
-type TableProperties struct {
+type encodeTableProperties struct {
 	FirstRow     *int          `xml:"firstRow,attr,omitempty"`
 	BandRow      *int          `xml:"bandRow,attr,omitempty"`
 	TableStyleID *TableStyleID `xml:"a:tableStyleId,omitempty"`
@@ -259,69 +251,120 @@ type TableStyleID struct {
 
 // TableGrid defines the table grid (a:tblGrid) element: the widths of the
 // columns.
-type TableGrid struct {
-	GridCols []GridCol `xml:"a:gridCol"`
+type encodeTableGrid struct {
+	GridCols []encodeGridCol `xml:"a:gridCol"`
 }
 
 // GridCol defines a column of the table grid (a:gridCol) element.
-type GridCol struct {
+type encodeGridCol struct {
 	Width *int `xml:"w,attr"`
 }
 
 // TableRow defines a row of the table (a:tr) element.
-type TableRow struct {
-	Height     *int        `xml:"h,attr,omitempty"`
-	TableCells []TableCell `xml:"a:tc"`
+type encodeTableRow struct {
+	Height     *int              `xml:"h,attr,omitempty"`
+	TableCells []encodeTableCell `xml:"a:tc"`
 }
 
-// TableCell defines a cell of the table (a:tc) element. The cell properties
-// (a:tcPr: the borders, the fill and the margins) are kept as-is (raw).
-type TableCell struct {
-	GridSpan            *int      `xml:"gridSpan,attr,omitempty"`
-	RowSpan             *int      `xml:"rowSpan,attr,omitempty"`
-	HMerge              *bool     `xml:"hMerge,attr,omitempty"`
-	VMerge              *bool     `xml:"vMerge,attr,omitempty"`
-	TextBody            *TextBody `xml:"a:txBody"`
-	TableCellProperties *innerXML `xml:"a:tcPr,omitempty"`
+// TableCell defines a cell of the table (a:tc) element.
+type encodeTableCell struct {
+	GridSpan            *int                       `xml:"gridSpan,attr,omitempty"`
+	RowSpan             *int                       `xml:"rowSpan,attr,omitempty"`
+	HMerge              *bool                      `xml:"hMerge,attr,omitempty"`
+	VMerge              *bool                      `xml:"vMerge,attr,omitempty"`
+	TextBody            *encodeTextBody            `xml:"a:txBody"`
+	TableCellProperties *encodeTableCellProperties `xml:"a:tcPr,omitempty"`
+}
+
+// TableCellProperties defines the cell properties (a:tcPr) element: the
+// borders, the fill and the margins of the cell.
+type encodeTableCellProperties struct {
+	MarL                         *int             `xml:"marL,attr,omitempty"`
+	MarR                         *int             `xml:"marR,attr,omitempty"`
+	MarT                         *int             `xml:"marT,attr,omitempty"`
+	MarB                         *int             `xml:"marB,attr,omitempty"`
+	Anchor                       *string          `xml:"anchor,attr,omitempty"`
+	BorderLeft                   *encodeLine      `xml:"a:lnL,omitempty"`
+	BorderRight                  *encodeLine      `xml:"a:lnR,omitempty"`
+	BorderTop                    *encodeLine      `xml:"a:lnT,omitempty"`
+	BorderBottom                 *encodeLine      `xml:"a:lnB,omitempty"`
+	DiagonalTopLeftToBottomRight *encodeLine      `xml:"a:lnTlToBr,omitempty"`
+	DiagonalBottomLeftToTopRight *encodeLine      `xml:"a:lnBlToTr,omitempty"`
+	NoFill                       *NoFill          `xml:"a:noFill,omitempty"`
+	SolidFill                    *encodeSolidFill `xml:"a:solidFill,omitempty"`
+	GradientFill                 *GradientFill    `xml:"a:gradFill,omitempty"`
+	PatternedFill                *PatternedFill   `xml:"a:pattFill,omitempty"`
+	GroupFill                    *innerXML        `xml:"a:grpFill,omitempty"`
+	Headers                      *innerXML        `xml:"a:headers,omitempty"`
+	ExtLst                       *innerXML        `xml:"a:extLst,omitempty"`
+}
+
+// newTableCellProperties provides a function to convert the decode table
+// cell properties to the cell properties.
+func newTableCellProperties(dtcp *TableCellProperties) *encodeTableCellProperties {
+	if dtcp == nil {
+		return nil
+	}
+
+	return &encodeTableCellProperties{
+		MarL:                         dtcp.MarL,
+		MarR:                         dtcp.MarR,
+		MarT:                         dtcp.MarT,
+		MarB:                         dtcp.MarB,
+		Anchor:                       dtcp.Anchor,
+		BorderLeft:                   newLine(dtcp.BorderLeft),
+		BorderRight:                  newLine(dtcp.BorderRight),
+		BorderTop:                    newLine(dtcp.BorderTop),
+		BorderBottom:                 newLine(dtcp.BorderBottom),
+		DiagonalTopLeftToBottomRight: newLine(dtcp.DiagonalTopLeftToBottomRight),
+		DiagonalBottomLeftToTopRight: newLine(dtcp.DiagonalBottomLeftToTopRight),
+		NoFill:                       dtcp.NoFill,
+		SolidFill:                    newSolidFill(dtcp.SolidFill),
+		GradientFill:                 dtcp.GradientFill,
+		PatternedFill:                dtcp.PatternedFill,
+		GroupFill:                    dtcp.GroupFill,
+		Headers:                      dtcp.Headers,
+		ExtLst:                       dtcp.ExtLst,
+	}
 }
 
 // newTableData provides a function to convert the decode table to the table
 // data.
-func newTableData(dt *decodeTable) *TableData {
+func newTableData(dt *decodeTable) *encodeTableData {
 	if dt == nil {
 		return nil
 	}
 
-	td := &TableData{TableRows: make([]TableRow, len(dt.TableRows))}
+	td := &encodeTableData{TableRows: make([]encodeTableRow, len(dt.TableRows))}
 	if dt.TableProperties != nil {
-		td.TableProperties = &TableProperties{
+		td.TableProperties = &encodeTableProperties{
 			FirstRow:     dt.TableProperties.FirstRow,
 			BandRow:      dt.TableProperties.BandRow,
 			TableStyleID: dt.TableProperties.TableStyleID,
 		}
 	}
 	if dt.TableGrid != nil {
-		grid := &TableGrid{GridCols: make([]GridCol, len(dt.TableGrid.GridCols))}
+		grid := &encodeTableGrid{GridCols: make([]encodeGridCol, len(dt.TableGrid.GridCols))}
 		for i := range dt.TableGrid.GridCols {
-			grid.GridCols[i] = GridCol{Width: dt.TableGrid.GridCols[i].Width}
+			grid.GridCols[i] = encodeGridCol{Width: dt.TableGrid.GridCols[i].Width}
 		}
 		td.TableGrid = grid
 	}
 	for i := range dt.TableRows {
 		row := &dt.TableRows[i]
-		td.TableRows[i] = TableRow{
+		td.TableRows[i] = encodeTableRow{
 			Height:     row.Height,
-			TableCells: make([]TableCell, len(row.TableCells)),
+			TableCells: make([]encodeTableCell, len(row.TableCells)),
 		}
 		for j := range row.TableCells {
 			cell := &row.TableCells[j]
-			td.TableRows[i].TableCells[j] = TableCell{
+			td.TableRows[i].TableCells[j] = encodeTableCell{
 				GridSpan:            cell.GridSpan,
 				RowSpan:             cell.RowSpan,
 				HMerge:              cell.HMerge,
 				VMerge:              cell.VMerge,
 				TextBody:            newTextBody(cell.TextBody),
-				TableCellProperties: cell.TableCellProperties,
+				TableCellProperties: newTableCellProperties(cell.TableCellProperties),
 			}
 		}
 	}
@@ -331,10 +374,10 @@ func newTableData(dt *decodeTable) *TableData {
 
 // newGraphicFrame provides a function to convert the decode graphic frame to
 // the graphic frame.
-func newGraphicFrame(dg decodeGraphicFrame) GraphicFrame {
-	gf := GraphicFrame{}
+func newGraphicFrame(dg decodeGraphicFrame) encodeGraphicFrame {
+	gf := encodeGraphicFrame{}
 	if dg.NonVisualGraphicFrameProperties != nil {
-		gf.NonVisualGraphicFrameProperties = &NonVisualGraphicFrameProperties{
+		gf.NonVisualGraphicFrameProperties = &encodeNonVisualGraphicFrameProperties{
 			CommonNonVisualProperties:             newCommonNonVisualProperties(dg.NonVisualGraphicFrameProperties.CommonNonVisualProperties),
 			CommonNonVisualGraphicFrameProperties: dg.NonVisualGraphicFrameProperties.CommonNonVisualGraphicFrameProperties,
 			NonVisualProperties:                   dg.NonVisualGraphicFrameProperties.NonVisualProperties,
@@ -343,8 +386,8 @@ func newGraphicFrame(dg decodeGraphicFrame) GraphicFrame {
 	gf.Xfrm = newXfrm(dg.Xfrm)
 	if dg.Graphic != nil && dg.Graphic.GraphicData != nil {
 		gd := dg.Graphic.GraphicData
-		gf.Graphic = &Graphic{
-			GraphicData: &GraphicData{
+		gf.Graphic = &encodeGraphic{
+			GraphicData: &encodeGraphicData{
 				URI:           gd.URI,
 				RawContent:    gd.RawContent,
 				TableModified: gd.TableModified,

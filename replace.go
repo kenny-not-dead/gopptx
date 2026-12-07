@@ -80,10 +80,7 @@ func replaceInShapeTree(children []decodeShapeTreeChild, old, new string) int {
 }
 
 // paragraphRunSpan is the span of a run in the text of the paragraph (the
-// text of the runs in the document order of the paragraph): the index of the
-// run in the paragraph, the index of the entry of the run in the document
-// order of the paragraph, and the start and the end of the span in the text
-// of the paragraph.
+// text of the runs in the document order of the paragraph).
 type paragraphRunSpan struct {
 	runIdx   int
 	entryIdx int
@@ -92,25 +89,17 @@ type paragraphRunSpan struct {
 }
 
 // paragraphOccurrence is an occurrence of the old text in the text of the
-// paragraph: the start and the end of the occurrence in the text of the
-// paragraph (the runs between the first and the last run of the occurrence
-// are consecutive in the document order of the paragraph, the occurrence does
-// not cross a line break or a field).
+// paragraph (the occurrence does not cross a line break or a field).
 type paragraphOccurrence struct {
 	start int
 	end   int
 }
 
 // replaceParagraphRun provides a function to replace all the occurrences of
-// the old text with the new text in the text runs of the paragraph: the text
-// of the paragraph is the text of the runs in the document order of the
-// paragraph (the line breaks and the fields have no text), an occurrence can
-// span the runs (the new text is set in the first run of the occurrence, the
-// run properties of the first run of the occurrence are kept, and the runs
-// fully consumed by the occurrence are dropped), and the occurrence is not
-// replaced when it crosses a line break (a:br) or a field (a:fld) of the
-// paragraph. It returns the number of the replaced occurrences.
-func replaceParagraphRun(p *DecodeParagraph, old, new string) int {
+// the old text with the new text in the text runs of the paragraph: an
+// occurrence can span the runs, the occurrences that cross a line break or
+// a field are not replaced. It returns the number of the replacements.
+func replaceParagraphRun(p *Paragraph, old, new string) int {
 	order := p.paragraphOrderEntries()
 
 	// the text of the paragraph: the spans of the runs in the document
@@ -204,9 +193,9 @@ func replaceParagraphRun(p *DecodeParagraph, old, new string) int {
 	// the children of the paragraph are rebuilt in the document order of the
 	// paragraph, the runs fully consumed by the occurrence (the empty text)
 	// are dropped
-	newRuns := make([]DecodeRuns, 0, len(p.Runs))
-	newBrs := make([]DecodeBr, 0, len(p.Breaks))
-	newFlds := make([]DecodeField, 0, len(p.Field))
+	newRuns := make([]Runs, 0, len(p.Runs))
+	newBrs := make([]Br, 0, len(p.Breaks))
+	newFlds := make([]Field, 0, len(p.Field))
 	newOrder := make([]paragraphOrderEntry, 0, len(order))
 	for i, entry := range order {
 		switch entry.kind {

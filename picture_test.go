@@ -357,11 +357,24 @@ func TestDeleteImage(t *testing.T) {
 
 	f, err = OpenFile(filepath.Join("test", "presentation.pptx"))
 	assert.NoError(t, err)
-	// Made two pictures of the slide reference the same image relationship
+	// Made two pictures of the slide reference the same image relationship:
+	// the GetPictures function returns the pictures by value, so the blip
+	// (the r:embed reference of the image part) of the second picture is set
+	// to the blip reference of the first picture in the model of the slide
 	pics, err := f.GetPictures(258)
 	assert.NoError(t, err)
 	assert.Len(t, pics, 2)
-	pics[1].BlipFill.Blip.Embed = pics[0].BlipFill.Blip.Embed
+	slide, err := f.slideReader(258)
+	assert.NoError(t, err)
+	var blips []*decodeBlip
+	for i := range slide.CommonSlideData.ShapeTree.Children {
+		child := slide.CommonSlideData.ShapeTree.Children[i]
+		if child.Picture != nil && child.Picture.BlipFill != nil && child.Picture.BlipFill.Blip != nil {
+			blips = append(blips, child.Picture.BlipFill.Blip)
+		}
+	}
+	assert.Len(t, blips, 2)
+	blips[1].Embed = blips[0].Embed
 	assert.NoError(t, f.DeleteImage(258, pics[0].NonVisualPictureProperties.CommonNonVisualProperties.ID))
 	// The image relationship must be kept, the second picture still uses it
 	rels, err := f.relsReader(f.getSlideRelsPath("ppt/slides/slide3.xml"))

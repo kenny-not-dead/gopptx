@@ -85,15 +85,15 @@ func (f *File) NewNotes(slideID int) error {
 
 // GetNotes provides a function to get the notes (the text of the notes body
 // placeholder) by the given slide id.
-func (f *File) GetNotes(slideID int) (DecodeTextBody, error) {
+func (f *File) GetNotes(slideID int) (TextBody, error) {
 	notes, err := f.notesSlideReader(slideID)
 	if err != nil {
-		return DecodeTextBody{}, err
+		return TextBody{}, err
 	}
 
 	shape := notes.notesBodyShape()
 	if shape == nil || shape.TextBody == nil {
-		return DecodeTextBody{}, nil
+		return TextBody{}, nil
 	}
 
 	return *shape.TextBody, nil
@@ -102,7 +102,7 @@ func (f *File) GetNotes(slideID int) (DecodeTextBody, error) {
 // SetNotes provides a function to set the notes (the text of the notes body
 // placeholder) by the given slide id. The notes slide is created
 // automatically when the slide has no notes yet.
-func (f *File) SetNotes(slideID int, textBody DecodeTextBody) error {
+func (f *File) SetNotes(slideID int, textBody TextBody) error {
 	notes, err := f.notesSlideReader(slideID)
 	if err != nil {
 		var notExist ErrNotesSlideNotExist

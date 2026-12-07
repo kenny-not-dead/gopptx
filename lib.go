@@ -74,7 +74,7 @@ func readFile(file *zip.File) ([]byte, error) {
 // unzipToTemp unzip the zip entity to the system temporary directory and
 // returned the unzipped file path.
 func (f *File) unzipToTemp(zipFile *zip.File) (string, error) {
-	tmp, err := os.CreateTemp(f.options.TmpDir, "gopptx-")
+	tmp, err := os.CreateTemp("", "gopptx-")
 	if err != nil {
 		return "", err
 	}
@@ -140,9 +140,6 @@ func bytesReplace(s, source, target []byte, n int) []byte {
 func (f *File) readXML(name string) []byte {
 	if content, _ := f.Pkg.Load(name); content != nil {
 		return content.([]byte)
-	}
-	if content, ok := f.streams[name]; ok {
-		return content.rawData.buf.Bytes()
 	}
 	return []byte{}
 }

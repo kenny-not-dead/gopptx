@@ -28,48 +28,54 @@ type relationship struct {
 	TargetMode string `xml:",attr,omitempty"`
 }
 
-// TODO
-type presentation struct {
-	XMLName                xml.Name          `xml:"http://schemas.openxmlformats.org/presentationml/2006/main p:presentation"`
-	XMLNSA                 string            `xml:"xmlns:a,attr"`
-	XMLNSP                 string            `xml:"xmlns:p,attr"`
-	XMLNSR                 string            `xml:"xmlns:r,attr"`
-	XMLNSP14               string            `xml:"xmlns:p14,attr"`
-	XMLNSP15               string            `xml:"xmlns:p15,attr"`
-	XMLNSMC                string            `xml:"xmlns:mc,attr"`
-	AlternateContent       *alternateContent `xml:"mc:AlternateContent"`
-	DecodeAlternateContent *innerXML         `xml:"http://schemas.openxmlformats.org/markup-compatibility/2006 AlternateContent"`
-	MasterSlide            masterSlideList   `xml:"p:sldMasterIdLst"`
-	NotesMaster            *notesMasterList  `xml:"p:notesMasterIdLst,omitempty"`
-	Slides                 *slideList        `xml:"p:sldIdLst,omitempty"`
-	SlideSize              *slideSize        `xml:"p:sldSz,omitempty"`
-	NotesSize              *notesSize        `xml:"p:notesSz,omitempty"`
-	DefaultTextStyle       *innerXML         `xml:"p:defaultTextStyle"`
-	ExtList                *innerXML         `xml:"p:extLst"`
+// encodePresentation directly maps the presentation part (p:presentation)
+// of the file, for the serialize of the presentation.xml on the save.
+type encodePresentation struct {
+	XMLName                xml.Name               `xml:"http://schemas.openxmlformats.org/presentationml/2006/main p:presentation"`
+	XMLNSA                 string                 `xml:"xmlns:a,attr"`
+	XMLNSP                 string                 `xml:"xmlns:p,attr"`
+	XMLNSR                 string                 `xml:"xmlns:r,attr"`
+	XMLNSP14               string                 `xml:"xmlns:p14,attr"`
+	XMLNSP15               string                 `xml:"xmlns:p15,attr"`
+	XMLNSMC                string                 `xml:"xmlns:mc,attr"`
+	AlternateContent       *alternateContent      `xml:"mc:AlternateContent"`
+	DecodeAlternateContent *innerXML              `xml:"http://schemas.openxmlformats.org/markup-compatibility/2006 AlternateContent"`
+	MasterSlide            encodeMasterSlideList  `xml:"p:sldMasterIdLst"`
+	NotesMaster            *encodeNotesMasterList `xml:"p:notesMasterIdLst,omitempty"`
+	Slides                 *encodeSlideList       `xml:"p:sldIdLst,omitempty"`
+	SlideSize              *slideSize             `xml:"p:sldSz,omitempty"`
+	NotesSize              *notesSize             `xml:"p:notesSz,omitempty"`
+	DefaultTextStyle       *innerXML              `xml:"p:defaultTextStyle"`
+	ExtList                *innerXML              `xml:"p:extLst"`
 }
 
-type masterSlideList struct {
-	MasterSlide []slideID `xml:"p:sldMasterId"`
+// encodeMasterSlideList directly maps the slide master id list
+// (p:sldMasterIdLst) element of the presentation part.
+type encodeMasterSlideList struct {
+	MasterSlide []encodeSlideID `xml:"p:sldMasterId"`
 }
 
-// notesMasterList defines the notes master id list (p:notesMasterIdLst)
-// element of the presentation.
-type notesMasterList struct {
-	NotesMaster notesMasterID `xml:"p:notesMasterId"`
+// encodeNotesMasterList directly maps the notes master id list
+// (p:notesMasterIdLst) element of the presentation part.
+type encodeNotesMasterList struct {
+	NotesMaster encodeNotesMasterID `xml:"p:notesMasterId"`
 }
 
-// notesMasterID defines a notes master in this presentation.
-type notesMasterID struct {
+// encodeNotesMasterID directly maps the notes master id (p:notesMasterId)
+// element of the presentation part.
+type encodeNotesMasterID struct {
 	RelationshipID string `xml:"r:id,attr"`
 }
 
-// TODO
-type slideList struct {
-	Slide []slideID `xml:"p:sldId"`
+// encodeSlideList directly maps the slide id list (p:sldIdLst) element of
+// the presentation part.
+type encodeSlideList struct {
+	Slide []encodeSlideID `xml:"p:sldId"`
 }
 
-// TODO
-type slideID struct {
+// encodeSlideID directly maps a slide id (p:sldId) element of the slide id
+// list of the presentation part.
+type encodeSlideID struct {
 	SlideID        int    `xml:"id,attr"`
 	RelationshipID string `xml:"r:id,attr"`
 }

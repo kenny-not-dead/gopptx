@@ -47,16 +47,16 @@ func newPresentationWithShapes() *File {
 	slideID := f.GetSlideList()[0]
 	for i := 0; i < 100; i++ {
 		_, _ = f.CreateShape(slideID,
-			DecodeShapeProperties{
-				Xfrm: &DecodeXfrm{
+			ShapeProperties{
+				Xfrm: &Xfrm{
 					Offset:  &Offset{X: i * 100000, Y: 1000000},
 					Extents: &Extents{CX: 2000000, CY: 1000000},
 				},
 			},
-			DecodeTextBody{
-				BodyProperties: &DecodeBodyProperties{},
+			TextBody{
+				BodyProperties: &BodyProperties{},
 				ListStyle:      &struct{}{},
-				Paragraph:      []DecodeParagraph{{Runs: []DecodeRuns{{Text: "shape " + strconv.Itoa(i)}}}},
+				Paragraph:      []Paragraph{{Runs: []Runs{{Text: "shape " + strconv.Itoa(i)}}}},
 			})
 	}
 	return f
@@ -134,11 +134,11 @@ func BenchmarkWrite(b *testing.B) {
 		}
 		for _, slideID := range f.GetSlideList() {
 			for i := 0; i < 50; i++ {
-				if _, err := f.CreateShape(slideID, DecodeShapeProperties{},
-					DecodeTextBody{
-						BodyProperties: &DecodeBodyProperties{},
+				if _, err := f.CreateShape(slideID, ShapeProperties{},
+					TextBody{
+						BodyProperties: &BodyProperties{},
 						ListStyle:      &struct{}{},
-						Paragraph:      []DecodeParagraph{{Runs: []DecodeRuns{{Text: "This is test data"}}}},
+						Paragraph:      []Paragraph{{Runs: []Runs{{Text: "This is test data"}}}},
 					}); err != nil {
 					b.Error(err)
 				}

@@ -18,17 +18,17 @@ import (
 )
 
 // testNotesText returns the test notes text body.
-func testNotesText() DecodeTextBody {
+func testNotesText() TextBody {
 	bold := 1
-	return DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph: []DecodeParagraph{
+	return TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph: []Paragraph{
 			{
-				Runs: []DecodeRuns{{Text: "Notes for the first slide."}},
+				Runs: []Runs{{Text: "Notes for the first slide."}},
 			},
 			{
-				Runs: []DecodeRuns{{
-					RunProperties: &DecodeRunProperties{Bold: &bold},
+				Runs: []Runs{{
+					RunProperties: &RunProperties{Bold: &bold},
 					Text:          "The second paragraph.",
 				}},
 			},
@@ -38,7 +38,7 @@ func testNotesText() DecodeTextBody {
 
 // textBodyString returns the text of the text body: the text of the runs of
 // the paragraphs separated by a line break.
-func textBodyString(tb DecodeTextBody) string {
+func textBodyString(tb TextBody) string {
 	var sb strings.Builder
 	for _, p := range tb.Paragraph {
 		for _, r := range p.Runs {

@@ -17,8 +17,7 @@ import (
 )
 
 // slideMasterRef is a slide master of the presentation: the id of the master
-// (the id attribute of the p:sldMasterId element of the presentation) and the
-// part path of the slide master.
+// and the part path of the slide master.
 type slideMasterRef struct {
 	id     int
 	master string
@@ -80,13 +79,7 @@ func (f *File) masterReader(masterID int) (*decodeSlideMaster, string, error) {
 
 // masterCheckModifiable provides a function to check the slide master for
 // the elements that are not supported by the master modification (the
-// modification of the master is not supported for such parts, so the master
-// cannot be modified without losing the content of such elements). The
-// elements of the slide master (the color map, the slide layout id list, the
-// transition, the timing, the header footer, the text styles and the
-// extension list) are preserved on the master round trip (the transition is
-// modeled by the attributes and the raw content of the children, the other
-// elements are preserved as-is).
+// modification would lose the content of such elements).
 func (f *File) masterCheckModifiable(path string, dm *decodeSlideMaster) error {
 	raw := f.readBytes(path)
 	if element := commonSlideDataUnsupportedElement(raw); element != "" {
@@ -115,17 +108,15 @@ func (f *File) masterCheckModifiable(path string, dm *decodeSlideMaster) error {
 }
 
 // saveSlideMaster provides a function to save the slide master part after
-// the serialize structure (the same way the slideWriter saves the slide
-// part). The root element of the part keeps its origin attributes (the
-// namespaces and the attributes), the elements of the master other than the
-// cSld element are written from the origin part as-is.
+// the serialize: the root element keeps its origin attributes, the elements
+// other than the cSld element are written from the origin part as-is.
 func (f *File) saveSlideMaster(path string, dm *decodeSlideMaster) error {
 	if _, ok := f.xmlAttr.Load(path); !ok {
 		f.xmlAttr.Store(path, getRootElement(f.xmlNewDecoder(bytes.NewReader(f.readBytes(path)))))
 	}
 
 	var (
-		shapes []Shape
+		shapes []encodeShape
 		order  []shapeTreeOrderEntry
 	)
 	for i := range dm.CommonSlideData.ShapeTree.Children {
@@ -143,10 +134,10 @@ func (f *File) saveSlideMaster(path string, dm *decodeSlideMaster) error {
 		XMLNSP14: NameSpacePowerPointR14.Value,
 		XMLNSP15: NameSpacePowerPointR15.Value,
 		XMLNSMC:  SourceRelationshipCompatibility.Value,
-		CommonSlideData: SlideData{
+		CommonSlideData: encodeSlideData{
 			Name:       dm.CommonSlideData.Name,
 			Background: newBG(dm.CommonSlideData.Background),
-			ShapeTree: ShapeTree{
+			ShapeTree: encodeShapeTree{
 				NonVisualGroupShapeProperties: newNonVisualGroupShapeProperties(dm.CommonSlideData.ShapeTree.NonVisualGroupShapeProperties),
 				GroupShapeProperties:          newGroupShapeProperties(dm.CommonSlideData.ShapeTree.GroupShapeProperties),
 				Shape:                         shapes,
@@ -187,15 +178,20 @@ func (f *File) GetSlideMasterList() (list []int) {
 	return list
 }
 
-// GetMasterShapes provides a function to get the shapes of the slide master
-// by the given master id, in the document order.
-func (f *File) GetMasterShapes(masterID int) ([]decodeShape, error) {
+// GetMasterShapes provides a function to get the shapes (p:sp) of the slide
+// master by the given master id, in the document order of the shape tree.
+func (f *File) GetMasterShapes(masterID int) ([]Shape, error) {
+	var shapes []Shape
 	dm, _, err := f.masterReader(masterID)
 	if err != nil {
-		return nil, err
+		return shapes, err
 	}
 
-	return dm.CommonSlideData.shapes(), nil
+	for _, d := range dm.CommonSlideData.shapes() {
+		shapes = append(shapes, toShape(d))
+	}
+
+	return shapes, nil
 }
 
 // CreateMasterShape provides a function to create a new shape (p:sp) in the
@@ -203,7 +199,7 @@ func (f *File) GetMasterShapes(masterID int) ([]decodeShape, error) {
 // of the new shape. The new shape is appended to the end of the shape tree:
 // it is drawn above the existing shapes of the master and is inherited by
 // all the slides of the master that do not hide the master shapes.
-func (f *File) CreateMasterShape(masterID int, shapeProperties DecodeShapeProperties, textBody DecodeTextBody) (int, error) {
+func (f *File) CreateMasterShape(masterID int, shapeProperties ShapeProperties, textBody TextBody) (int, error) {
 	dm, path, err := f.masterReader(masterID)
 	if err != nil {
 		return -1, err
@@ -240,7 +236,7 @@ func (f *File) DeleteMasterShape(masterID int, shapeID int) error {
 // SetMasterShapeTextBody provides a function to set the shape text body by
 // the given master id and shape id, replacing the current text body of the
 // shape of the slide master.
-func (f *File) SetMasterShapeTextBody(masterID int, shapeID int, textBody DecodeTextBody) error {
+func (f *File) SetMasterShapeTextBody(masterID int, shapeID int, textBody TextBody) error {
 	dm, path, err := f.masterReader(masterID)
 	if err != nil {
 		return err
@@ -275,12 +271,12 @@ func (f *File) SetMasterShapeText(masterID int, shapeID int, text string) error 
 		return ErrShapeNotExist{shapeID}
 	}
 	if shape.TextBody == nil {
-		shape.TextBody = &DecodeTextBody{
-			BodyProperties: &DecodeBodyProperties{},
+		shape.TextBody = &TextBody{
+			BodyProperties: &BodyProperties{},
 			ListStyle:      &struct{}{},
 		}
 	}
-	shape.TextBody.Paragraph = []DecodeParagraph{newSetShapeTextParagraph(text)}
+	shape.TextBody.Paragraph = []Paragraph{newSetShapeTextParagraph(text)}
 
 	return f.saveSlideMaster(path, dm)
 }
@@ -288,7 +284,7 @@ func (f *File) SetMasterShapeText(masterID int, shapeID int, text string) error 
 // SetMasterShapeXfrm provides a function to set the position and the size
 // (a:xfrm) of the shape of the slide master by the given master id and
 // shape id.
-func (f *File) SetMasterShapeXfrm(masterID int, shapeID int, xfrm DecodeXfrm) error {
+func (f *File) SetMasterShapeXfrm(masterID int, shapeID int, xfrm Xfrm) error {
 	dm, path, err := f.masterReader(masterID)
 	if err != nil {
 		return err
@@ -301,7 +297,7 @@ func (f *File) SetMasterShapeXfrm(masterID int, shapeID int, xfrm DecodeXfrm) er
 		return ErrShapeNotExist{shapeID}
 	}
 	if shape.ShapeProperties == nil {
-		shape.ShapeProperties = &DecodeShapeProperties{}
+		shape.ShapeProperties = &ShapeProperties{}
 	}
 	shape.ShapeProperties.Xfrm = &xfrm
 
@@ -311,7 +307,7 @@ func (f *File) SetMasterShapeXfrm(masterID int, shapeID int, xfrm DecodeXfrm) er
 // SetMasterShapeFill provides a function to set the solid fill of the shape
 // of the slide master by the given master id and shape id, replacing the
 // current fill of the shape.
-func (f *File) SetMasterShapeFill(masterID int, shapeID int, fill DecodeSolidFill) error {
+func (f *File) SetMasterShapeFill(masterID int, shapeID int, fill SolidFill) error {
 	dm, path, err := f.masterReader(masterID)
 	if err != nil {
 		return err
@@ -324,7 +320,7 @@ func (f *File) SetMasterShapeFill(masterID int, shapeID int, fill DecodeSolidFil
 		return ErrShapeNotExist{shapeID}
 	}
 	if shape.ShapeProperties == nil {
-		shape.ShapeProperties = &DecodeShapeProperties{}
+		shape.ShapeProperties = &ShapeProperties{}
 	}
 	shape.ShapeProperties.NoFill = nil
 	shape.ShapeProperties.SolidFill = &fill
@@ -335,7 +331,7 @@ func (f *File) SetMasterShapeFill(masterID int, shapeID int, fill DecodeSolidFil
 // GetMasterShapeFill provides a function to get the solid fill of the shape
 // of the slide master by the given master id and shape id. It returns nil
 // when the shape has no solid fill.
-func (f *File) GetMasterShapeFill(masterID int, shapeID int) (*DecodeSolidFill, error) {
+func (f *File) GetMasterShapeFill(masterID int, shapeID int) (*SolidFill, error) {
 	dm, _, err := f.masterReader(masterID)
 	if err != nil {
 		return nil, err
@@ -354,7 +350,7 @@ func (f *File) GetMasterShapeFill(masterID int, shapeID int) (*DecodeSolidFill, 
 // SetSlideMasterBackground provides a function to set the background of the
 // slide master by the given master id, replacing the current background of
 // the master.
-func (f *File) SetSlideMasterBackground(masterID int, background DecodeBackground) error {
+func (f *File) SetSlideMasterBackground(masterID int, background Background) error {
 	dm, path, err := f.masterReader(masterID)
 	if err != nil {
 		return err
@@ -371,7 +367,7 @@ func (f *File) SetSlideMasterBackground(masterID int, background DecodeBackgroun
 // GetSlideMasterBackground provides a function to get the background of the
 // slide master by the given master id. It returns nil when the master has no
 // explicit background.
-func (f *File) GetSlideMasterBackground(masterID int) (*DecodeBackground, error) {
+func (f *File) GetSlideMasterBackground(masterID int) (*Background, error) {
 	dm, _, err := f.masterReader(masterID)
 	if err != nil {
 		return nil, err
@@ -476,7 +472,7 @@ func (f *File) SetMasterShapeHyperLink(masterID, shapeID int, link string, linkT
 	}
 
 	relsPath := f.getSlideRelsPath(path)
-	var hlink *Hyperlink
+	var hlink *encodeHyperlink
 	switch linkType {
 	case LinkTypeExternal:
 		hlink = f.partHyperlinkRelationship(path, relsPath, link)
@@ -560,7 +556,7 @@ func (f *File) GetMasterShapeHyperLinks(masterID int, linkType LinkType) ([]int,
 // GetSlideMasterColorMap provides a function to get the color map
 // (p:clrMap) of the slide master by the given master id. It returns nil
 // when the master has no color map element.
-func (f *File) GetSlideMasterColorMap(masterID int) (*DecodeColorMap, error) {
+func (f *File) GetSlideMasterColorMap(masterID int) (*ColorMap, error) {
 	dm, _, err := f.masterReader(masterID)
 	if err != nil {
 		return nil, err
@@ -578,7 +574,7 @@ func (f *File) GetSlideMasterColorMap(masterID int) (*DecodeColorMap, error) {
 // masters with the elements that are not modeled by the master round trip
 // (the masterCheckModifiable function returns the ErrSlideMasterUnsupported
 // error for such masters).
-func (f *File) SetSlideMasterColorMap(masterID int, colorMap DecodeColorMap) error {
+func (f *File) SetSlideMasterColorMap(masterID int, colorMap ColorMap) error {
 	dm, path, err := f.masterReader(masterID)
 	if err != nil {
 		return err
@@ -595,7 +591,7 @@ func (f *File) SetSlideMasterColorMap(masterID int, colorMap DecodeColorMap) err
 // GetSlideMasterTextStyles provides a function to get the text styles
 // (p:txStyles) of the slide master by the given master id. It returns nil
 // when the master has no text styles element.
-func (f *File) GetSlideMasterTextStyles(masterID int) (*DecodeTextStyles, error) {
+func (f *File) GetSlideMasterTextStyles(masterID int) (*TextStyles, error) {
 	dm, _, err := f.masterReader(masterID)
 	if err != nil {
 		return nil, err
@@ -613,7 +609,7 @@ func (f *File) GetSlideMasterTextStyles(masterID int) (*DecodeTextStyles, error)
 // elements that are not modeled by the master round trip (the
 // masterCheckModifiable function returns the ErrSlideMasterUnsupported
 // error for such masters).
-func (f *File) SetSlideMasterTextStyles(masterID int, textStyles DecodeTextStyles) error {
+func (f *File) SetSlideMasterTextStyles(masterID int, textStyles TextStyles) error {
 	dm, path, err := f.masterReader(masterID)
 	if err != nil {
 		return err

@@ -25,11 +25,8 @@ type theme struct {
 	ExtraClrSchemeLst *struct{} `xml:"a:extraClrSchemeLst,omitempty"`
 }
 
-// baseStyles defines the theme elements for a theme, and is the workhorse
-// of the theme. The bulk of the shared theme information that is used by a
-// given document is defined here. Within this complex type is defined a color
-// scheme, a font scheme, and a style matrix (format scheme) that defines
-// different formatting options for different pieces of a document.
+// baseStyles defines the theme elements: the color scheme, the font scheme
+// and the style matrix of the theme.
 type baseStyles struct {
 	ColorScheme  colorScheme `xml:"a:clrScheme"`
 	FontScheme   fontScheme  `xml:"a:fontScheme"`
@@ -65,18 +62,15 @@ type complexTypeColor struct {
 	PresetColor *innerXML    `xml:"a:prstClr"`
 }
 
-// complexTypeSupplementalFont defines an additional font that is used for language
-// specific fonts in themes. For example, one can specify a font that gets used
-// only within the Japanese language context.
+// complexTypeSupplementalFont defines an additional font for the language
+// specific fonts in themes.
 type complexTypeSupplementalFont struct {
 	Script   string `xml:"script,attr"`
 	Typeface string `xml:"typeface,attr"`
 }
 
-// fontCollection defines a major and minor font which is used in the font
-// scheme. A font collection consists of a font definition for Latin, East
-// Asian, and complex script. On top of these three definitions, one can also
-// define a font for use in a specific language or languages.
+// fontCollection defines the fonts of the font scheme: the Latin, the East
+// Asian, the complex script and the per-language fonts.
 type fontCollection struct {
 	Latin *complexTypeTextFont          `xml:"a:latin"`
 	Ea    *complexTypeTextFont          `xml:"a:ea"`
@@ -84,22 +78,16 @@ type fontCollection struct {
 	Font  []complexTypeSupplementalFont `xml:"a:font"`
 }
 
-// fontScheme element defines the font scheme within the theme. The font
-// scheme consists of a pair of major and minor fonts for which to use in a
-// document. The major font corresponds well with the heading areas of a
-// document, and the minor font corresponds well with the normal text or
-// paragraph areas.
+// fontScheme defines the font scheme within the theme: the major and the
+// minor fonts of the theme.
 type fontScheme struct {
 	Name      string         `xml:"name,attr"`
 	MajorFont fontCollection `xml:"a:majorFont"`
 	MinorFont fontCollection `xml:"a:minorFont"`
 }
 
-// styleMatrix defines a set of formatting options, which can be referenced
-// by documents that apply a certain style to a given part of an object. For
-// example, in a given shape, say a rectangle, one can reference a themed line
-// style, themed effect, and themed fill that would be theme specific and
-// change when the theme is changed.
+// styleMatrix defines the format scheme of the theme: the fill, the line,
+// the effect and the background fill style lists.
 type styleMatrix struct {
 	Name            string          `xml:"name,attr,omitempty"`
 	FillStyleList   fillStyleList   `xml:"a:fillStyleLst"`
@@ -108,30 +96,26 @@ type styleMatrix struct {
 	BgFillStyleList bgFillStyleList `xml:"a:bgFillStyleLst"`
 }
 
-// fillStyleList element defines a set of three fill styles that are used
-// within a theme. The three fill styles are arranged in order from subtle to
-// moderate to intense.
+// fillStyleList defines the fill style list of the style matrix (the raw
+// content is preserved).
 type fillStyleList struct {
 	FillStyleLst string `xml:",innerxml"`
 }
 
-// lineStyleList element defines a list of three line styles for use within a
-// theme. The three line styles are arranged in order from subtle to moderate
-// to intense versions of lines. This list makes up part of the style matrix.
+// lineStyleList defines the line style list of the style matrix (the raw
+// content is preserved).
 type lineStyleList struct {
 	LineStyleList string `xml:",innerxml"`
 }
 
-// effectStyleList element defines a set of three effect styles that create
-// the effect style list for a theme. The effect styles are arranged in order
-// of subtle to moderate to intense.
+// effectStyleList defines the effect style list of the style matrix (the
+// raw content is preserved).
 type effectStyleList struct {
 	EffectStyleLst string `xml:",innerxml"`
 }
 
-// bgFillStyleList element defines a list of background fills that are
-// used within a theme. The background fills consist of three fills, arranged
-// in order from subtle to moderate to intense.
+// bgFillStyleList defines the background fill style list of the style
+// matrix (the raw content is preserved).
 type bgFillStyleList struct {
 	BgFillStyleLst string `xml:",innerxml"`
 }
@@ -199,9 +183,8 @@ type decodeFontCollection struct {
 	Font  []complexTypeSupplementalFont `xml:"font"`
 }
 
-// decodeComplexTypeColor defines the structure used to parse the actual color values
-// that are to be applied to a given diagram and how those colors are to be
-// applied.
+// decodeComplexTypeColor directly maps the color choice of the theme
+// colors (the srgbClr, the sysClr and the other color elements).
 type decodeComplexTypeColor struct {
 	ScrgbColor  *innerXML    `xml:"scrgbClr"`
 	SrgbColor   *srgbColor   `xml:"srgbClr"`
@@ -211,9 +194,8 @@ type decodeComplexTypeColor struct {
 	PresetColor *innerXML    `xml:"prstClr"`
 }
 
-// decodeStyleMatrix defines the structure used to parse a set of formatting
-// options, which can be referenced by documents that apply a certain style to
-// a given part of an object.
+// decodeStyleMatrix directly maps the fmtScheme element of the theme (the
+// style matrix).
 type decodeStyleMatrix struct {
 	Name            string          `xml:"name,attr,omitempty"`
 	FillStyleList   fillStyleList   `xml:"fillStyleLst"`

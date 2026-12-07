@@ -74,13 +74,13 @@ func TestLayoutShapeCreateDelete(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 457200, Y: 457200},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-		PresetGeometry: &DecodePresetGeometry{Preset: "rect"},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{}}})
+		PresetGeometry: &PresetGeometry{Preset: "rect"},
+	}, TextBody{Paragraph: []Paragraph{{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,9 +157,9 @@ func TestLayoutShapeText(t *testing.T) {
 	}
 
 	// the text body is replaced
-	if err := f.SetLayoutShapeTextBody(slideLayoutTestID, titleID, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph:      []DecodeParagraph{{Runs: []DecodeRuns{{Text: "The new text"}}}},
+	if err := f.SetLayoutShapeTextBody(slideLayoutTestID, titleID, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph:      []Paragraph{{Runs: []Runs{{Text: "The new text"}}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -191,8 +191,8 @@ func TestLayoutBackground(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	bg := DecodeBackground{BGProperties: &DecodeBGProperties{
-		SolidFill: &DecodeSolidFill{SolidRGBColor: &SolidRGBColor{Val: "F0F1F3"}},
+	bg := Background{BGProperties: &BGProperties{
+		SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "F0F1F3"}},
 	}}
 	if err := f.SetSlideLayoutBackground(slideLayoutTestID, bg); err != nil {
 		t.Fatal(err)
@@ -232,24 +232,24 @@ func TestLayoutShapeXfrmFill(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 0, Y: 0},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{}}})
+	}, TextBody{Paragraph: []Paragraph{{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	xfrm := DecodeXfrm{
+	xfrm := Xfrm{
 		Offset:  &Offset{X: 8709025, Y: 4756150},
 		Extents: &Extents{CX: 914400, CY: 457200},
 	}
 	if err := f.SetLayoutShapeXfrm(slideLayoutTestID, shapeID, xfrm); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.SetLayoutShapeFill(slideLayoutTestID, shapeID, DecodeSolidFill{
+	if err := f.SetLayoutShapeFill(slideLayoutTestID, shapeID, SolidFill{
 		SolidRGBColor: &SolidRGBColor{Val: "178A8A"},
 	}); err != nil {
 		t.Fatal(err)
@@ -280,13 +280,13 @@ func TestMasterShapeCreateDelete(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	shapeID, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateMasterShape(slideMasterTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 457200, Y: 457200},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-		PresetGeometry: &DecodePresetGeometry{Preset: "rect"},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{Runs: []DecodeRuns{{Text: "The master logo text"}}}}})
+		PresetGeometry: &PresetGeometry{Preset: "rect"},
+	}, TextBody{Paragraph: []Paragraph{{Runs: []Runs{{Text: "The master logo text"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,9 +357,9 @@ func TestMasterShapeText(t *testing.T) {
 		t.Fatalf("the text of the title placeholder of the master is not set:\n%s", master)
 	}
 
-	if err := f.SetMasterShapeTextBody(slideMasterTestID, titleID, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph:      []DecodeParagraph{{Runs: []DecodeRuns{{Text: "The replaced text"}}}},
+	if err := f.SetMasterShapeTextBody(slideMasterTestID, titleID, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph:      []Paragraph{{Runs: []Runs{{Text: "The replaced text"}}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -387,8 +387,8 @@ func TestMasterBackground(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	bg := DecodeBackground{BGProperties: &DecodeBGProperties{
-		SolidFill: &DecodeSolidFill{SolidRGBColor: &SolidRGBColor{Val: "0563C1"}},
+	bg := Background{BGProperties: &BGProperties{
+		SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "0563C1"}},
 	}}
 	if err := f.SetSlideMasterBackground(slideMasterTestID, bg); err != nil {
 		t.Fatal(err)
@@ -428,24 +428,24 @@ func TestMasterShapeXfrmFill(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	shapeID, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateMasterShape(slideMasterTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 0, Y: 0},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{}}})
+	}, TextBody{Paragraph: []Paragraph{{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	xfrm := DecodeXfrm{
+	xfrm := Xfrm{
 		Offset:  &Offset{X: 9165025, Y: 5213350},
 		Extents: &Extents{CX: 914400, CY: 457200},
 	}
 	if err := f.SetMasterShapeXfrm(slideMasterTestID, shapeID, xfrm); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.SetMasterShapeFill(slideMasterTestID, shapeID, DecodeSolidFill{
+	if err := f.SetMasterShapeFill(slideMasterTestID, shapeID, SolidFill{
 		SolidRGBColor: &SolidRGBColor{Val: "D24525"},
 	}); err != nil {
 		t.Fatal(err)
@@ -544,8 +544,8 @@ func TestLayoutMasterRoundTrip(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	bg := DecodeBackground{BGProperties: &DecodeBGProperties{
-		SolidFill: &DecodeSolidFill{SolidRGBColor: &SolidRGBColor{Val: "F0F1F3"}},
+	bg := Background{BGProperties: &BGProperties{
+		SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "F0F1F3"}},
 	}}
 	if err := f.SetSlideLayoutBackground(slideLayoutTestID, bg); err != nil {
 		t.Fatal(err)
@@ -553,20 +553,20 @@ func TestLayoutMasterRoundTrip(t *testing.T) {
 	if err := f.SetSlideMasterBackground(slideMasterTestID, bg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	if _, err := f.CreateLayoutShape(slideLayoutTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 457200, Y: 457200},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{}}}); err != nil {
+	}, TextBody{Paragraph: []Paragraph{{}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	if _, err := f.CreateMasterShape(slideMasterTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 457200, Y: 457200},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{}}}); err != nil {
+	}, TextBody{Paragraph: []Paragraph{{}}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.NewSlideLayout(slideLayoutTestID); err != nil {
@@ -624,10 +624,10 @@ func TestLayoutUnsupportedShapeTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{}, DecodeTextBody{}); !errors.As(err, new(ErrSlideLayoutUnsupported)) {
+	if _, err := f.CreateLayoutShape(slideLayoutTestID, ShapeProperties{}, TextBody{}); !errors.As(err, new(ErrSlideLayoutUnsupported)) {
 		t.Fatalf("expected ErrSlideLayoutUnsupported, got %v", err)
 	}
-	if err := f.SetSlideLayoutBackground(slideLayoutTestID, DecodeBackground{}); !errors.As(err, new(ErrSlideLayoutUnsupported)) {
+	if err := f.SetSlideLayoutBackground(slideLayoutTestID, Background{}); !errors.As(err, new(ErrSlideLayoutUnsupported)) {
 		t.Fatalf("expected ErrSlideLayoutUnsupported, got %v", err)
 	}
 }
@@ -648,10 +648,10 @@ func TestMasterUnsupportedShapeTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{}, DecodeTextBody{}); !errors.As(err, new(ErrSlideMasterUnsupported)) {
+	if _, err := f.CreateMasterShape(slideMasterTestID, ShapeProperties{}, TextBody{}); !errors.As(err, new(ErrSlideMasterUnsupported)) {
 		t.Fatalf("expected ErrSlideMasterUnsupported, got %v", err)
 	}
-	if err := f.SetSlideMasterBackground(slideMasterTestID, DecodeBackground{}); !errors.As(err, new(ErrSlideMasterUnsupported)) {
+	if err := f.SetSlideMasterBackground(slideMasterTestID, Background{}); !errors.As(err, new(ErrSlideMasterUnsupported)) {
 		t.Fatalf("expected ErrSlideMasterUnsupported, got %v", err)
 	}
 }
@@ -737,18 +737,18 @@ func TestMasterTextStyles(t *testing.T) {
 	// the title style: the default run properties of the level 1 (the size
 	// and the font), the body style: the bullet character of the level 1
 	size := 3200
-	textStyles := DecodeTextStyles{
-		TitleStyle: &DecodeTextStyle{
-			Lvl1: &DecodeParagraphProperties{
-				DefRunProperties: &DecodeRunProperties{
+	textStyles := TextStyles{
+		TitleStyle: &TextStyle{
+			Lvl1: &ParagraphProperties{
+				DefRunProperties: &RunProperties{
 					Size:  &size,
 					Latin: &Font{Typeface: "Arial"},
 				},
 			},
 		},
-		BodyStyle: &DecodeTextStyle{
-			Lvl1: &DecodeParagraphProperties{
-				BulletCharacter: &DecodeBulletCharacter{Char: "•"},
+		BodyStyle: &TextStyle{
+			Lvl1: &ParagraphProperties{
+				BulletCharacter: &BulletCharacter{Char: "•"},
 			},
 		},
 	}
@@ -830,9 +830,9 @@ func TestMasterHeaderFooterPreserved(t *testing.T) {
 		`<p:hf dt="0" ftr="0" hdr="0"/></p:sldMaster>`, 1)
 	f.Pkg.Store(slideMasterTestPath, []byte(withHF))
 
-	if err := f.SetSlideMasterBackground(slideMasterTestID, DecodeBackground{
-		BGProperties: &DecodeBGProperties{
-			SolidFill: &DecodeSolidFill{SolidRGBColor: &SolidRGBColor{Val: "0563C1"}},
+	if err := f.SetSlideMasterBackground(slideMasterTestID, Background{
+		BGProperties: &BGProperties{
+			SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "0563C1"}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -865,7 +865,7 @@ func TestMasterTransitionRoundTrip(t *testing.T) {
 		transition+`</p:sldMaster>`, 1)
 	f.Pkg.Store(slideMasterTestPath, []byte(withTransition))
 
-	if _, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{}, DecodeTextBody{}); err != nil {
+	if _, err := f.CreateMasterShape(slideMasterTestID, ShapeProperties{}, TextBody{}); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "master_transition.pptx")
@@ -904,7 +904,7 @@ func TestLayoutTransitionTimingRoundTrip(t *testing.T) {
 		transition+timing+`</p:sldLayout>`, 1)
 	f.Pkg.Store(layoutTestPath, []byte(modified))
 
-	if _, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{}, DecodeTextBody{}); err != nil {
+	if _, err := f.CreateLayoutShape(slideLayoutTestID, ShapeProperties{}, TextBody{}); err != nil {
 		t.Fatal(err)
 	}
 	out := filepath.Join(t.TempDir(), "layout_transition.pptx")
@@ -943,12 +943,12 @@ func TestMasterShapeOrder(t *testing.T) {
 	}
 
 	// the new shape is appended to the end of the shape tree (the id 5)
-	shapeID, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateMasterShape(slideMasterTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 0, Y: 0},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{Runs: []DecodeRuns{{Text: "The moved master shape"}}}}})
+	}, TextBody{Paragraph: []Paragraph{{Runs: []Runs{{Text: "The moved master shape"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1047,12 +1047,12 @@ func TestLayoutShapeOrder(t *testing.T) {
 	// the new shape is appended to the end of the shape tree (the id 7) and
 	// is moved before the shape with the id 5 (the last entry with the id 5:
 	// the slide number placeholder)
-	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 0, Y: 0},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{Runs: []DecodeRuns{{Text: "The moved layout shape"}}}}})
+	}, TextBody{Paragraph: []Paragraph{{Runs: []Runs{{Text: "The moved layout shape"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1124,12 +1124,12 @@ func TestMasterShapeHyperLink(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	shapeID, err := f.CreateMasterShape(slideMasterTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateMasterShape(slideMasterTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 457200, Y: 457200},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{Runs: []DecodeRuns{{Text: "The master link"}}}}})
+	}, TextBody{Paragraph: []Paragraph{{Runs: []Runs{{Text: "The master link"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1263,12 +1263,12 @@ func TestLayoutShapeHyperLink(t *testing.T) {
 	f := NewFile()
 	defer f.Close()
 
-	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateLayoutShape(slideLayoutTestID, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 457200, Y: 457200},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-	}, DecodeTextBody{Paragraph: []DecodeParagraph{{Runs: []DecodeRuns{{Text: "The layout link"}}}}})
+	}, TextBody{Paragraph: []Paragraph{{Runs: []Runs{{Text: "The layout link"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}

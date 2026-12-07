@@ -15,28 +15,28 @@ import (
 // the XML the encoder writes must be a named type).
 type (
 	fragPP struct {
-		PP *ParagraphProperties `xml:"a:pPr"`
+		PP *encodeParagraphProperties `xml:"a:pPr"`
 	}
 	fragRP struct {
-		RP *RunProperties `xml:"a:rPr"`
+		RP *encodeRunProperties `xml:"a:rPr"`
 	}
 	fragLn struct {
-		Ln *Line `xml:"a:ln"`
+		Ln *encodeLine `xml:"a:ln"`
 	}
 	fragSP struct {
-		SP *ShapeProperties `xml:"p:spPr"`
+		SP *encodeShapeProperties `xml:"p:spPr"`
 	}
 	fragTB struct {
-		TB *TextBody `xml:"p:txBody"`
+		TB *encodeTextBody `xml:"p:txBody"`
 	}
 	fragBG struct {
-		BG *bg `xml:"p:bg"`
+		BG *encodeBackground `xml:"p:bg"`
 	}
 	fragNV struct {
-		NV *NonVisualProperties `xml:"p:nvPr"`
+		NV *encodeNonVisualProperties `xml:"p:nvPr"`
 	}
 	fragCN struct {
-		CN *CommonNonVisualProperties `xml:"p:cNvPr"`
+		CN *encodeCommonNonVisualProperties `xml:"p:cNvPr"`
 	}
 )
 
@@ -133,7 +133,7 @@ func TestSetShapeTextParagraphs(t *testing.T) {
 	}
 
 	// append the run to the second paragraph and set the paragraphs back
-	paras[1].Runs = append(paras[1].Runs, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: " more"}})
+	paras[1].Runs = append(paras[1].Runs, TextRun{Kind: TextRunText, Run: Runs{Text: " more"}})
 	if err := f.SetShapeTextParagraphs(slide, id, paras); err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestAppendShapeTextRuns(t *testing.T) {
 	defer f.Close()
 	slide, id := textbreakTarget(t, f)
 
-	if err := f.AppendShapeTextRuns(slide, 999, []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: "x"}}}); err == nil {
+	if err := f.AppendShapeTextRuns(slide, 999, []TextRun{{Kind: TextRunText, Run: Runs{Text: "x"}}}); err == nil {
 		t.Fatal("expected an error for the non existing shape")
 	}
 	if err := f.AppendShapeTextRuns(999, id, nil); err == nil {
@@ -218,7 +218,7 @@ func TestAppendShapeTextRuns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.AppendShapeTextRuns(slide, id, []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: " +appended"}}}); err != nil {
+	if err := f.AppendShapeTextRuns(slide, id, []TextRun{{Kind: TextRunText, Run: Runs{Text: " +appended"}}}); err != nil {
 		t.Fatal(err)
 	}
 	text, err := f.GetShapeText(slide, id)
@@ -243,14 +243,14 @@ func TestAppendShapeTextRuns(t *testing.T) {
 	f2 := NewFile()
 	defer f2.Close()
 	slide2 := f2.GetSlideList()[0]
-	shapeID, err := f2.CreateShape(slide2, DecodeShapeProperties{}, DecodeTextBody{})
+	shapeID, err := f2.CreateShape(slide2, ShapeProperties{}, TextBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f2.AppendShapeTextRuns(slide2, shapeID, []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: "A"}}}); err != nil {
+	if err := f2.AppendShapeTextRuns(slide2, shapeID, []TextRun{{Kind: TextRunText, Run: Runs{Text: "A"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f2.AppendShapeTextRuns(slide2, shapeID, []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: "B"}}}); err != nil {
+	if err := f2.AppendShapeTextRuns(slide2, shapeID, []TextRun{{Kind: TextRunText, Run: Runs{Text: "B"}}}); err != nil {
 		t.Fatal(err)
 	}
 	text, err = f2.GetShapeText(slide2, shapeID)
@@ -291,7 +291,7 @@ func TestCreateTextbox(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var box *decodeShape
+	var box *Shape
 	for i := range shapes {
 		if shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID == shapeID {
 			box = &shapes[i]
@@ -349,7 +349,7 @@ func TestSetShapeLine(t *testing.T) {
 	slideID := f.GetSlideList()[0]
 	titleID := titleShapeID(t, f, slideID)
 
-	if err := f.SetShapeLine(slideID, 999, DecodeLine{}); err == nil {
+	if err := f.SetShapeLine(slideID, 999, Line{}); err == nil {
 		t.Fatal("expected an error for the non existing shape")
 	}
 	if _, err := f.GetShapeLine(slideID, 999); err == nil {
@@ -360,9 +360,9 @@ func TestSetShapeLine(t *testing.T) {
 	}
 
 	width := 12700
-	line := DecodeLine{
+	line := Line{
 		Width:     &width,
-		SolidFill: &DecodeSolidFill{SolidRGBColor: &SolidRGBColor{Val: "FF0000"}},
+		SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "FF0000"}},
 	}
 	if err := f.SetShapeLine(slideID, titleID, line); err != nil {
 		t.Fatal(err)
@@ -424,7 +424,7 @@ func TestXfrmRotFlipRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cur *DecodeXfrm
+	var cur *Xfrm
 	for i := range shapes {
 		if shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID == titleID {
 			cur = shapes[i].ShapeProperties.Xfrm
@@ -437,7 +437,7 @@ func TestXfrmRotFlipRoundTrip(t *testing.T) {
 	rot := 5400000
 	flipH := 1
 	flipV := 0
-	xfrm := DecodeXfrm{Offset: cur.Offset, Extents: cur.Extents, Rot: &rot, FlipH: &flipH, FlipV: &flipV}
+	xfrm := Xfrm{Offset: cur.Offset, Extents: cur.Extents, Rot: &rot, FlipH: &flipH, FlipV: &flipV}
 	if err := f.SetShapeXfrm(slideID, titleID, xfrm); err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +573,7 @@ func TestRawFidelityRoundTrip(t *testing.T) {
 
 	t.Run("paragraphProperties", func(t *testing.T) {
 		var d struct {
-			PP *DecodeParagraphProperties `xml:"pPr"`
+			PP *ParagraphProperties `xml:"pPr"`
 		}
 		fidelityFragRoundTrip(t,
 			`<root `+ns+`><a:pPr marL="342900" indent="-342900" defTabSz="914400" eaLnBrk="1" fontAlgn="ctr" latinLnBrk="0" hangPunct="1" algn="r" rtl="1">`+
@@ -619,7 +619,7 @@ func TestRawFidelityRoundTrip(t *testing.T) {
 
 	t.Run("runProperties", func(t *testing.T) {
 		var d struct {
-			RP *DecodeRunProperties `xml:"rPr"`
+			RP *RunProperties `xml:"rPr"`
 		}
 		fidelityFragRoundTrip(t,
 			`<root `+ns+`><a:rPr lang="en-US" sz="1800" b="1" u="sng" normalizeH="1">`+
@@ -663,7 +663,7 @@ func TestRawFidelityRoundTrip(t *testing.T) {
 
 	t.Run("line", func(t *testing.T) {
 		var d struct {
-			Ln *DecodeLine `xml:"ln"`
+			Ln *Line `xml:"ln"`
 		}
 		fidelityFragRoundTrip(t,
 			`<root `+ns+`><a:ln w="25400" cap="rnd" cmpd="sng" algn="ctr">`+
@@ -698,7 +698,7 @@ func TestRawFidelityRoundTrip(t *testing.T) {
 		run := func(t *testing.T, frag string, wants ...string) {
 			t.Helper()
 			var d struct {
-				SP *DecodeShapeProperties `xml:"spPr"`
+				SP *ShapeProperties `xml:"spPr"`
 			}
 			fidelityFragRoundTrip(t, `<root `+ns+`><p:spPr>`+frag+`</p:spPr></root>`, &d,
 				func() interface{} {
@@ -740,7 +740,7 @@ func TestRawFidelityRoundTrip(t *testing.T) {
 
 	t.Run("textBodyProperties", func(t *testing.T) {
 		var d struct {
-			TB *DecodeTextBody `xml:"txBody"`
+			TB *TextBody `xml:"txBody"`
 		}
 		fidelityFragRoundTrip(t,
 			`<root `+ns+`><p:txBody>`+
@@ -779,7 +779,7 @@ func TestRawFidelityRoundTrip(t *testing.T) {
 		run := func(t *testing.T, frag string, wants ...string) {
 			t.Helper()
 			var d struct {
-				BG *DecodeBackground `xml:"bg"`
+				BG *Background `xml:"bg"`
 			}
 			fidelityFragRoundTrip(t, `<root `+ns+`><p:bg>`+frag+`</p:bg></root>`, &d,
 				func() interface{} {

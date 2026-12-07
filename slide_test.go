@@ -59,7 +59,7 @@ func TestSetSlideBackground(t *testing.T) {
 	assert.Nil(t, background)
 
 	// the slide that is not in the presentation
-	err = f.SetSlideBackground(999, DecodeBackground{})
+	err = f.SetSlideBackground(999, Background{})
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
 	_, err = f.GetSlideBackground(999)
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
@@ -67,9 +67,9 @@ func TestSetSlideBackground(t *testing.T) {
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
 
 	// the background is set to the slide
-	err = f.SetSlideBackground(257, DecodeBackground{
-		BGProperties: &DecodeBGProperties{
-			SolidFill: &DecodeSolidFill{SolidRGBColor: &SolidRGBColor{Val: "FF0000"}},
+	err = f.SetSlideBackground(257, Background{
+		BGProperties: &BGProperties{
+			SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "FF0000"}},
 		},
 	})
 	assert.NoError(t, err)
@@ -113,14 +113,14 @@ func TestSetShapeFill(t *testing.T) {
 	assert.Nil(t, fill)
 
 	// the shape that is not in the slide
-	err = f.SetShapeFill(257, 999, DecodeSolidFill{})
+	err = f.SetShapeFill(257, 999, SolidFill{})
 	assert.EqualError(t, err, ErrShapeNotExist{ShapeID: 999}.Error())
 	_, err = f.GetShapeFill(257, 999)
 	assert.EqualError(t, err, ErrShapeNotExist{ShapeID: 999}.Error())
 	err = f.DeleteShapeFill(257, 999)
 	assert.EqualError(t, err, ErrShapeNotExist{ShapeID: 999}.Error())
 	// the slide that is not in the presentation
-	err = f.SetShapeFill(999, 8, DecodeSolidFill{})
+	err = f.SetShapeFill(999, 8, SolidFill{})
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
 	_, err = f.GetShapeFill(999, 8)
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
@@ -128,7 +128,7 @@ func TestSetShapeFill(t *testing.T) {
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
 
 	// the fill is set to the shape
-	err = f.SetShapeFill(257, 8, DecodeSolidFill{SolidRGBColor: &SolidRGBColor{Val: "00FF00"}})
+	err = f.SetShapeFill(257, 8, SolidFill{SolidRGBColor: &SolidRGBColor{Val: "00FF00"}})
 	assert.NoError(t, err)
 	fill, err = f.GetShapeFill(257, 8)
 	assert.NoError(t, err)
@@ -164,14 +164,14 @@ func TestSetShapeXfrm(t *testing.T) {
 	defer f.Close()
 
 	// the shape that is not in the slide
-	err = f.SetShapeXfrm(257, 999, DecodeXfrm{})
+	err = f.SetShapeXfrm(257, 999, Xfrm{})
 	assert.EqualError(t, err, ErrShapeNotExist{ShapeID: 999}.Error())
 	// the slide that is not in the presentation
-	err = f.SetShapeXfrm(999, 8, DecodeXfrm{})
+	err = f.SetShapeXfrm(999, 8, Xfrm{})
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
 
 	// the xfrm is set to the shape
-	xfrm := DecodeXfrm{
+	xfrm := Xfrm{
 		Offset:  &Offset{X: 2000000, Y: 2000000},
 		Extents: &Extents{CX: 4000000, CY: 2000000},
 	}
@@ -180,7 +180,7 @@ func TestSetShapeXfrm(t *testing.T) {
 
 	shapes, err := f.GetShapes(257)
 	assert.NoError(t, err)
-	var shape *decodeShape
+	var shape *Shape
 	for i := range shapes {
 		if shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID == 8 {
 			shape = &shapes[i]
@@ -216,19 +216,19 @@ func TestCreateShape(t *testing.T) {
 	defer f.Close()
 
 	// the slide that is not in the presentation
-	_, err = f.CreateShape(999, DecodeShapeProperties{}, DecodeTextBody{})
+	_, err = f.CreateShape(999, ShapeProperties{}, TextBody{})
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
 
-	shapeID, err := f.CreateShape(257, DecodeShapeProperties{
-		Xfrm: &DecodeXfrm{
+	shapeID, err := f.CreateShape(257, ShapeProperties{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 1000000, Y: 1000000},
 			Extents: &Extents{CX: 3000000, CY: 2000000},
 		},
-	}, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
+	}, TextBody{
+		BodyProperties: &BodyProperties{},
 		ListStyle:      &struct{}{},
-		Paragraph: []DecodeParagraph{
-			{Runs: []DecodeRuns{{Text: "new shape"}}},
+		Paragraph: []Paragraph{
+			{Runs: []Runs{{Text: "new shape"}}},
 		},
 	})
 	assert.NoError(t, err)
@@ -237,7 +237,7 @@ func TestCreateShape(t *testing.T) {
 	shapes, err := f.GetShapes(257)
 	assert.NoError(t, err)
 	assert.Len(t, shapes, 3)
-	var shape *decodeShape
+	var shape *Shape
 	for i := range shapes {
 		if shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID == shapeID {
 			shape = &shapes[i]
@@ -280,7 +280,7 @@ func TestDeleteShape(t *testing.T) {
 
 	// the add and the delete of the shape keep the slide unchanged on the
 	// round trip
-	shapeID, err := f.CreateShape(257, DecodeShapeProperties{}, DecodeTextBody{})
+	shapeID, err := f.CreateShape(257, ShapeProperties{}, TextBody{})
 	assert.NoError(t, err)
 	err = f.DeleteShape(257, shapeID)
 	assert.NoError(t, err)
@@ -316,7 +316,7 @@ func TestSetShapeTextMultipleLines(t *testing.T) {
 
 	shapes, err := f.GetShapes(257)
 	assert.NoError(t, err)
-	var shape *decodeShape
+	var shape *Shape
 	for i := range shapes {
 		if shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID == 8 {
 			shape = &shapes[i]
@@ -355,25 +355,25 @@ func TestSetShapeTextBody(t *testing.T) {
 	defer f.Close()
 
 	// the shape that is not in the slide
-	err = f.SetShapeTextBody(257, 999, DecodeTextBody{})
+	err = f.SetShapeTextBody(257, 999, TextBody{})
 	assert.EqualError(t, err, ErrShapeNotExist{ShapeID: 999}.Error())
 	// the slide that is not in the presentation
-	err = f.SetShapeTextBody(999, 8, DecodeTextBody{})
+	err = f.SetShapeTextBody(999, 8, TextBody{})
 	assert.EqualError(t, err, ErrSlideNotExist{SlideID: 999}.Error())
 
 	// the text body is replaced
-	err = f.SetShapeTextBody(257, 8, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
+	err = f.SetShapeTextBody(257, 8, TextBody{
+		BodyProperties: &BodyProperties{},
 		ListStyle:      &struct{}{},
-		Paragraph: []DecodeParagraph{
-			{Runs: []DecodeRuns{{Text: "replaced"}}},
+		Paragraph: []Paragraph{
+			{Runs: []Runs{{Text: "replaced"}}},
 		},
 	})
 	assert.NoError(t, err)
 
 	shapes, err := f.GetShapes(257)
 	assert.NoError(t, err)
-	var shape *decodeShape
+	var shape *Shape
 	for i := range shapes {
 		if shapes[i].NonVisualShapeProperties.CommonNonVisualProperties.ID == 8 {
 			shape = &shapes[i]
@@ -531,7 +531,7 @@ func TestShapeOrderKinds(t *testing.T) {
 	assert.True(t, hasPic, "the pictures are not in the shape order")
 
 	// the connector of the slide
-	connectorID, err := f.CreateConnector(257, DecodeShapeProperties{})
+	connectorID, err := f.CreateConnector(257, ShapeProperties{}, nil)
 	assert.NoError(t, err)
 	shapeOrder, err = f.GetShapeOrder(257)
 	assert.NoError(t, err)
@@ -566,8 +566,6 @@ func TestGetSlideList(t *testing.T) {
 	idx, err = f.GetSlideIndex(999)
 	assert.NoError(t, err)
 	assert.Equal(t, -1, idx)
-
-	assert.Equal(t, 0, f.GetActiveSlideIndex())
 }
 
 // TestDeleteSlide checks the delete of the slide by the slide id: the slide

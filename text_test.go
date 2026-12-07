@@ -80,7 +80,7 @@ func TestSetShapeText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var para *DecodeParagraph
+	var para *Paragraph
 	for i := range shapes {
 		body := shapes[i].TextBody
 		if body == nil || shapes[i].NonVisualShapeProperties == nil ||
@@ -153,10 +153,10 @@ func TestSlideNumberField(t *testing.T) {
 		t.Fatal("the subtitle placeholder was not found")
 	}
 
-	if err := f.SetShapeTextBody(slideID, subtitleID, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph: []DecodeParagraph{{
-			Field: []DecodeField{field},
+	if err := f.SetShapeTextBody(slideID, subtitleID, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph: []Paragraph{{
+			Field: []Field{field},
 		}},
 	}); err != nil {
 		t.Fatal(err)
@@ -209,22 +209,22 @@ func TestSetShapeTextBodyBulletAutoNumber(t *testing.T) {
 	titleID := titleShapeID(t, f, slideID)
 
 	startAt := 3
-	if err := f.SetShapeTextBody(slideID, titleID, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph: []DecodeParagraph{
+	if err := f.SetShapeTextBody(slideID, titleID, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph: []Paragraph{
 			{
-				ParagraphProperties: &DecodeParagraphProperties{
-					BulletFont:       &DecodeBulletFont{Typeface: "Arial"},
-					BulletAutoNumber: &DecodeBulletAutoNumber{Type: "arabicPeriod"},
+				ParagraphProperties: &ParagraphProperties{
+					BulletFont:       &BulletFont{Typeface: "Arial"},
+					BulletAutoNumber: &BulletAutoNumber{Type: "arabicPeriod"},
 				},
-				Runs: []DecodeRuns{{Text: "First item"}},
+				Runs: []Runs{{Text: "First item"}},
 			},
 			{
-				ParagraphProperties: &DecodeParagraphProperties{
-					BulletFont:       &DecodeBulletFont{Typeface: "Arial"},
-					BulletAutoNumber: &DecodeBulletAutoNumber{Type: "arabicPeriod", StartAt: &startAt},
+				ParagraphProperties: &ParagraphProperties{
+					BulletFont:       &BulletFont{Typeface: "Arial"},
+					BulletAutoNumber: &BulletAutoNumber{Type: "arabicPeriod", StartAt: &startAt},
 				},
-				Runs: []DecodeRuns{{Text: "Second item"}},
+				Runs: []Runs{{Text: "Second item"}},
 			},
 		},
 	}); err != nil {
@@ -253,7 +253,7 @@ func TestSetShapeTextBodyBulletAutoNumber(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var body *DecodeTextBody
+	var body *TextBody
 	for i := range shapes {
 		shape := &shapes[i]
 		if shape.NonVisualShapeProperties == nil ||
@@ -369,12 +369,12 @@ func TestRunPropertiesItalic(t *testing.T) {
 	one := 1
 
 	// the conversion of the run properties keeps the italic attribute
-	rp := newRunProperties(&DecodeRunProperties{Italic: &one, Bold: &one, Lang: "en-US"})
+	rp := newRunProperties(&RunProperties{Italic: &one, Bold: &one, Lang: "en-US"})
 	if rp == nil || rp.Italic == nil || *rp.Italic != 1 || rp.Bold == nil || *rp.Bold != 1 {
 		t.Fatalf("newRunProperties did not keep the italic and the bold attributes: %+v", rp)
 	}
 	// the run properties without the italic attribute keep the attribute unset
-	if rp2 := newRunProperties(&DecodeRunProperties{Bold: &one}); rp2.Italic != nil {
+	if rp2 := newRunProperties(&RunProperties{Bold: &one}); rp2.Italic != nil {
 		t.Fatalf("newRunProperties set the italic attribute of the unset run properties: %+v", rp2)
 	}
 
@@ -385,11 +385,11 @@ func TestRunPropertiesItalic(t *testing.T) {
 	defer f.Close()
 
 	// the italic run is set to the shape of the slide
-	err = f.SetShapeTextBody(257, 8, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
+	err = f.SetShapeTextBody(257, 8, TextBody{
+		BodyProperties: &BodyProperties{},
 		ListStyle:      &struct{}{},
-		Paragraph: []DecodeParagraph{
-			{Runs: []DecodeRuns{{Text: "italic", RunProperties: &DecodeRunProperties{Italic: &one}}}},
+		Paragraph: []Paragraph{
+			{Runs: []Runs{{Text: "italic", RunProperties: &RunProperties{Italic: &one}}}},
 		},
 	})
 	if err != nil {
@@ -397,11 +397,11 @@ func TestRunPropertiesItalic(t *testing.T) {
 	}
 
 	// the italic run is set to the notes of the slide
-	if err := f.SetNotes(257, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
+	if err := f.SetNotes(257, TextBody{
+		BodyProperties: &BodyProperties{},
 		ListStyle:      &struct{}{},
-		Paragraph: []DecodeParagraph{
-			{Runs: []DecodeRuns{{Text: "italic notes", RunProperties: &DecodeRunProperties{Italic: &one}}}},
+		Paragraph: []Paragraph{
+			{Runs: []Runs{{Text: "italic notes", RunProperties: &RunProperties{Italic: &one}}}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -472,7 +472,7 @@ func TestParagraphTextRunsDocumentOrder(t *testing.T) {
 		`<a:r><a:t>Line 2</a:t></a:r>` +
 		`</a:p>`
 
-	var p DecodeParagraph
+	var p Paragraph
 	if err := xml.Unmarshal([]byte(paragraphXML), &p); err != nil {
 		t.Fatal(err)
 	}
@@ -519,10 +519,10 @@ func TestParagraphTextRunsDocumentOrder(t *testing.T) {
 // blocks: the runs, then the line breaks, then the fields (the same order
 // the paragraph is serialized).
 func TestParagraphTextRunsBlockOrder(t *testing.T) {
-	p := DecodeParagraph{
-		Runs:   []DecodeRuns{{Text: "first"}, {Text: "second"}},
-		Breaks: []DecodeBr{{}},
-		Field:  []DecodeField{{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "1"}},
+	p := Paragraph{
+		Runs:   []Runs{{Text: "first"}, {Text: "second"}},
+		Breaks: []Br{{}},
+		Field:  []Field{{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "1"}},
 	}
 
 	runs := p.TextRuns()
@@ -617,11 +617,11 @@ func TestGetShapeText(t *testing.T) {
 	}
 
 	// the issue example, slide 1: the text of two paragraphs
-	if err := f.SetShapeTextBody(slideID, titleID, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph: []DecodeParagraph{
-			{Runs: []DecodeRuns{{Text: "Line 1"}}},
-			{Runs: []DecodeRuns{{Text: "Line 2"}}},
+	if err := f.SetShapeTextBody(slideID, titleID, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph: []Paragraph{
+			{Runs: []Runs{{Text: "Line 1"}}},
+			{Runs: []Runs{{Text: "Line 2"}}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -648,15 +648,15 @@ func TestGetShapeText(t *testing.T) {
 
 	// the mixed example of the issue: the runs of the paragraph, the empty
 	// paragraph, the line break with the field
-	if err := f.SetShapeTextBody(slideID, titleID, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph: []DecodeParagraph{
-			{Runs: []DecodeRuns{{Text: "Foo "}, {Text: "Bar"}}},
+	if err := f.SetShapeTextBody(slideID, titleID, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph: []Paragraph{
+			{Runs: []Runs{{Text: "Foo "}, {Text: "Bar"}}},
 			{},
 			{
-				Runs:   []DecodeRuns{{Text: "Line 1"}},
-				Breaks: []DecodeBr{{}},
-				Field:  []DecodeField{{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "4"}},
+				Runs:   []Runs{{Text: "Line 1"}},
+				Breaks: []Br{{}},
+				Field:  []Field{{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "4"}},
 			},
 		},
 	}); err != nil {
@@ -691,7 +691,7 @@ func TestGetShapeTextRuns(t *testing.T) {
 
 	// the shape without the text body returns an empty slice, the text of
 	// the shape is the empty string
-	shapeID, err := f.CreateShape(slideID, DecodeShapeProperties{}, DecodeTextBody{})
+	shapeID, err := f.CreateShape(slideID, ShapeProperties{}, TextBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -757,7 +757,7 @@ func TestSetShapeTextRuns(t *testing.T) {
 		t.Fatalf("expected ErrSlideNotExist, got %v", err)
 	}
 	if err := f.SetShapeTextRuns(slideID, titleID, [][]TextRun{
-		{{Kind: TextRunKind(42), Run: DecodeRuns{Text: "bad"}}},
+		{{Kind: TextRunKind(42), Run: Runs{Text: "bad"}}},
 	}); !errors.Is(err, ErrTextRunKindInvalid) {
 		t.Fatalf("expected ErrTextRunKindInvalid, got %v", err)
 	}
@@ -765,10 +765,10 @@ func TestSetShapeTextRuns(t *testing.T) {
 	// the text body with the body properties and the list style: both are
 	// kept by SetShapeTextRuns
 	anchor := "ctr"
-	if err := f.SetShapeTextBody(slideID, titleID, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{Anchor: &anchor},
+	if err := f.SetShapeTextBody(slideID, titleID, TextBody{
+		BodyProperties: &BodyProperties{Anchor: &anchor},
 		ListStyle:      &struct{}{},
-		Paragraph:      []DecodeParagraph{{Runs: []DecodeRuns{{Text: "old"}}}},
+		Paragraph:      []Paragraph{{Runs: []Runs{{Text: "old"}}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -776,14 +776,14 @@ func TestSetShapeTextRuns(t *testing.T) {
 	bold := 1
 	paragraphs := [][]TextRun{
 		{
-			{Kind: TextRunText, Run: DecodeRuns{RunProperties: &DecodeRunProperties{Bold: &bold}, Text: "Bold "}},
-			{Kind: TextRunText, Run: DecodeRuns{Text: "plain"}},
-			{Kind: TextRunBreak, Break: DecodeBr{}},
-			{Kind: TextRunField, Field: DecodeField{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "4"}},
-			{Kind: TextRunText, Run: DecodeRuns{Text: "Line 2"}},
+			{Kind: TextRunText, Run: Runs{RunProperties: &RunProperties{Bold: &bold}, Text: "Bold "}},
+			{Kind: TextRunText, Run: Runs{Text: "plain"}},
+			{Kind: TextRunBreak, Break: Br{}},
+			{Kind: TextRunField, Field: Field{ID: "{00000000-0000-0000-0000-000000000001}", Type: FieldSlideNumber, Text: "4"}},
+			{Kind: TextRunText, Run: Runs{Text: "Line 2"}},
 		},
 		{
-			{Kind: TextRunText, Run: DecodeRuns{Text: "Second"}},
+			{Kind: TextRunText, Run: Runs{Text: "Second"}},
 		},
 	}
 	if err := f.SetShapeTextRuns(slideID, titleID, paragraphs); err != nil {
@@ -912,13 +912,13 @@ func TestSetShapeTextRunsNewShape(t *testing.T) {
 	defer f.Close()
 	slideID := f.GetSlideList()[0]
 
-	shapeID, err := f.CreateShape(slideID, DecodeShapeProperties{}, DecodeTextBody{})
+	shapeID, err := f.CreateShape(slideID, ShapeProperties{}, TextBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if err := f.SetShapeTextRuns(slideID, shapeID, [][]TextRun{
-		{{Kind: TextRunText, Run: DecodeRuns{Text: "Hello"}}},
+		{{Kind: TextRunText, Run: Runs{Text: "Hello"}}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -961,7 +961,7 @@ func TestScenarioAppendRun(t *testing.T) {
 	if err := f.SetShapeText(slideID, titleID, "Hello"); err != nil {
 		t.Fatal(err)
 	}
-	appendToLastParagraph(titleID, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: " World"}})
+	appendToLastParagraph(titleID, TextRun{Kind: TextRunText, Run: Runs{Text: " World"}})
 	if text, err := f.GetShapeText(slideID, titleID); err != nil {
 		t.Fatal(err)
 	} else if text != "Hello World" {
@@ -971,9 +971,9 @@ func TestScenarioAppendRun(t *testing.T) {
 	// the middle insertion: the run is inserted between the existing runs
 	if err := f.SetShapeTextRuns(slideID, titleID, [][]TextRun{
 		{
-			{Kind: TextRunText, Run: DecodeRuns{Text: "Hello"}},
-			{Kind: TextRunText, Run: DecodeRuns{Text: " Mid"}},
-			{Kind: TextRunText, Run: DecodeRuns{Text: " World"}},
+			{Kind: TextRunText, Run: Runs{Text: "Hello"}},
+			{Kind: TextRunText, Run: Runs{Text: " Mid"}},
+			{Kind: TextRunText, Run: Runs{Text: " World"}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -989,7 +989,7 @@ func TestScenarioAppendRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runs = append(runs, []TextRun{{Kind: TextRunText, Run: DecodeRuns{Text: "Second"}}})
+	runs = append(runs, []TextRun{{Kind: TextRunText, Run: Runs{Text: "Second"}}})
 	if err := f.SetShapeTextRuns(slideID, titleID, runs); err != nil {
 		t.Fatal(err)
 	}
@@ -1000,12 +1000,12 @@ func TestScenarioAppendRun(t *testing.T) {
 	}
 
 	// the shape without the text body: the text body is created by the append
-	shapeID, err := f.CreateShape(slideID, DecodeShapeProperties{}, DecodeTextBody{})
+	shapeID, err := f.CreateShape(slideID, ShapeProperties{}, TextBody{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	appendToLastParagraph(shapeID, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: "A"}})
-	appendToLastParagraph(shapeID, TextRun{Kind: TextRunText, Run: DecodeRuns{Text: "B"}})
+	appendToLastParagraph(shapeID, TextRun{Kind: TextRunText, Run: Runs{Text: "A"}})
+	appendToLastParagraph(shapeID, TextRun{Kind: TextRunText, Run: Runs{Text: "B"}})
 	if text, err := f.GetShapeText(slideID, shapeID); err != nil {
 		t.Fatal(err)
 	} else if text != "AB" {
@@ -1053,7 +1053,7 @@ func TestScenarioAppendRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs3[len(runs3)-1] = append(runs3[len(runs3)-1],
-		TextRun{Kind: TextRunText, Run: DecodeRuns{Text: " +appended"}})
+		TextRun{Kind: TextRunText, Run: Runs{Text: " +appended"}})
 	if err := f2.SetShapeTextRuns(slide2, targetID, runs3); err != nil {
 		t.Fatal(err)
 	}
