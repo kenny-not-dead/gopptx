@@ -27,10 +27,7 @@ type decodeNotesSlideData struct {
 }
 
 // decodeNotesShapeTree directly maps the shape tree (spTree) element of the
-// notes slide. Only the placeholder shapes (p:sp) are modeled, in the
-// document order: the standard notes slide contains the slide image
-// placeholder (sldImg), the notes body placeholder (body) and the slide
-// number placeholder (sldNum).
+// notes slide: only the placeholder shapes (p:sp) are modeled.
 type decodeNotesShapeTree struct {
 	NonVisualGroupShapeProperties *decodeNonVisualGroupShapeProperties `xml:"nvGrpSpPr"`
 	GroupShapeProperties          *decodeGroupShapeProperties          `xml:"grpSpPr"`
@@ -55,26 +52,26 @@ func (ds *decodeNotesSlide) notesBodyShape() *decodeShape {
 }
 
 // NotesSlide defines the notes slide part (p:notes).
-type NotesSlide struct {
-	XMLName          xml.Name          `xml:"p:notes"`
-	XMLNSA           string            `xml:"xmlns:a,attr"`
-	XMLNSP           string            `xml:"xmlns:p,attr"`
-	XMLNSR           string            `xml:"xmlns:r,attr"`
-	CommonSlideData  NotesSlideData    `xml:"p:cSld"`
-	ColorMapOverride *ColorMapOverride `xml:"p:clrMapOvr,omitempty"`
-	AlternateContent *alternateContent `xml:"mc:AlternateContent"`
+type encodeNotesSlide struct {
+	XMLName          xml.Name                `xml:"p:notes"`
+	XMLNSA           string                  `xml:"xmlns:a,attr"`
+	XMLNSP           string                  `xml:"xmlns:p,attr"`
+	XMLNSR           string                  `xml:"xmlns:r,attr"`
+	CommonSlideData  encodeNotesSlideData    `xml:"p:cSld"`
+	ColorMapOverride *encodeColorMapOverride `xml:"p:clrMapOvr,omitempty"`
+	AlternateContent *alternateContent       `xml:"mc:AlternateContent"`
 }
 
 // NotesSlideData defines the common slide data (p:cSld) element of the notes
 // slide.
-type NotesSlideData struct {
-	ShapeTree NotesShapeTree `xml:"p:spTree"`
+type encodeNotesSlideData struct {
+	ShapeTree encodeNotesShapeTree `xml:"p:spTree"`
 }
 
 // NotesShapeTree defines the shape tree (p:spTree) element of the notes
 // slide.
-type NotesShapeTree struct {
-	NonVisualGroupShapeProperties *NonVisualGroupShapeProperties `xml:"p:nvGrpSpPr"`
-	GroupShapeProperties          *GroupShapeProperties          `xml:"p:grpSpPr"`
-	Shape                         []Shape                        `xml:"p:sp"`
+type encodeNotesShapeTree struct {
+	NonVisualGroupShapeProperties *encodeNonVisualGroupShapeProperties `xml:"p:nvGrpSpPr"`
+	GroupShapeProperties          *encodeGroupShapeProperties          `xml:"p:grpSpPr"`
+	Shape                         []encodeShape                        `xml:"p:sp"`
 }

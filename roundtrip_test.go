@@ -26,7 +26,7 @@ func sampleSourcePath() string {
 
 // frameID returns the id (the id attribute of the p:cNvPr element) of the
 // graphic frame of the chart or the table.
-func frameID(gf decodeGraphicFrame) int {
+func frameID(gf GraphicFrame) int {
 	if gf.NonVisualGraphicFrameProperties == nil ||
 		gf.NonVisualGraphicFrameProperties.CommonNonVisualProperties == nil {
 		return -1
@@ -36,7 +36,7 @@ func frameID(gf decodeGraphicFrame) int {
 
 // frameName returns the name (the name attribute of the p:cNvPr element) of
 // the graphic frame of the chart or the table.
-func frameName(gf decodeGraphicFrame) string {
+func frameName(gf GraphicFrame) string {
 	if gf.NonVisualGraphicFrameProperties == nil ||
 		gf.NonVisualGraphicFrameProperties.CommonNonVisualProperties == nil {
 		return ""
@@ -47,9 +47,9 @@ func frameName(gf decodeGraphicFrame) string {
 // chartRefID returns the relationship id of the chart (the r:id attribute of
 // the c:chart element of the graphic data), or "" when the graphic frame has
 // no chart reference.
-func chartRefID(gf decodeGraphicFrame) string {
-	if ref, ok := gf.chartRef(); ok {
-		return ref.ID
+func chartRefID(gf GraphicFrame) string {
+	if gf.Graphic != nil && gf.Graphic.GraphicData != nil && gf.Graphic.GraphicData.ChartRef != nil {
+		return gf.Graphic.GraphicData.ChartRef.ID
 	}
 	return ""
 }

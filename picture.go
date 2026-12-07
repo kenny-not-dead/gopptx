@@ -22,16 +22,23 @@ import (
 	"strings"
 )
 
-// GetPictures provides a function to get pictures (p:pic shapes) by given
-// slide id, in the document order. The pictures are returned by value:
-// edits of the returned slice do not affect the slide.
-func (f *File) GetPictures(slideID int) ([]decodePicture, error) {
+// GetPictures provides a function to get the pictures (p:pic) of the slide
+// by the given slide id, in the document order of the shape tree. The
+// pictures are returned by value: the edits of the returned slice do not
+// affect the slide. The data of the image of the picture is the media part
+// of the package, get it by the GetImage function.
+func (f *File) GetPictures(slideID int) ([]Picture, error) {
+	var pictures []Picture
 	slide, err := f.slideReader(slideID)
 	if err != nil {
-		return nil, err
+		return pictures, err
 	}
 
-	return slide.getPictures(), err
+	for _, d := range slide.getPictures() {
+		pictures = append(pictures, toPicture(d))
+	}
+
+	return pictures, nil
 }
 
 // getPictures returns the pictures of the slide, in the document order.
@@ -47,11 +54,12 @@ func (ds *decodeSlide) getPictures() []decodePicture {
 }
 
 // GetPicture provides a function to get a picture by given slide id and
-// picture id (the id attribute of the p:cNvPr element).
-func (f *File) GetPicture(slideID int, pictureID int) (decodePicture, error) {
+// picture id (the id attribute of the p:cNvPr element). The picture is
+// returned by value: the edits of the returned value do not affect the slide.
+func (f *File) GetPicture(slideID int, pictureID int) (Picture, error) {
 	pictures, err := f.GetPictures(slideID)
 	if err != nil {
-		return decodePicture{}, err
+		return Picture{}, err
 	}
 
 	for _, pic := range pictures {
@@ -62,7 +70,7 @@ func (f *File) GetPicture(slideID int, pictureID int) (decodePicture, error) {
 		}
 	}
 
-	return decodePicture{}, ErrPictureNotExist{pictureID}
+	return Picture{}, ErrPictureNotExist{pictureID}
 }
 
 // GetImage provides a function to get the image data of the slide referenced
@@ -241,16 +249,16 @@ func (f *File) AddImageFromBytes(slideID int, data []byte, opts *PictureOptions)
 				FillRect: &FillRect{},
 			},
 		},
-		ShapeProperties: &DecodeShapeProperties{
-			Xfrm: &DecodeXfrm{
+		ShapeProperties: &ShapeProperties{
+			Xfrm: &Xfrm{
 				Offset:  offset,
 				Extents: extents,
 			},
-			PresetGeometry: &DecodePresetGeometry{
+			PresetGeometry: &PresetGeometry{
 				Preset: "rect",
 			},
 			NoFill: &NoFill{},
-			Ln:     &DecodeLine{NoFill: &NoFill{}},
+			Ln:     &Line{NoFill: &NoFill{}},
 		},
 	}
 
@@ -381,10 +389,8 @@ func (f *File) newImagePartName(ext string) string {
 	return fmt.Sprintf("ppt/media/image%d.%s", maxIdx+1, ext)
 }
 
-// addImageMedia provides a function to add the image data into the ppt/media
-// folder and returns the name of the media part. Duplicate images are only
-// actually stored once and the pictures that use it will reference the same
-// media part.
+// addImageMedia provides a function to add the image data into the
+// ppt/media folder, the duplicate images are stored once.
 func (f *File) addImageMedia(data []byte, ext string) string {
 	var name string
 	f.Pkg.Range(func(k, v interface{}) bool {
@@ -463,10 +469,8 @@ func basePartOfRelsPart(relsPath string) string {
 	return filepath.ToSlash(filepath.Join(filepath.Dir(dir), base))
 }
 
-// rawEmbedUse reports the number of occurrences of the given relationship id
-// in the raw slide XML outside the p:pic shapes, i.e. in the shapes that the
-// library does not model (the slide background, the picture fill of the
-// shape).
+// rawEmbedUse reports the number of occurrences of the relationship id in
+// the raw slide XML outside the p:pic shapes (the unmodeled embeds).
 func rawEmbedUse(raw []byte, embed string) int {
 	if len(raw) == 0 || embed == "" {
 		return 0
@@ -483,9 +487,7 @@ func rawEmbedUse(raw []byte, embed string) int {
 }
 
 // removeImageContentTypeIfUnused provides a function to remove the default
-// content type of the given extension from the content types part when no
-// part with this extension is left in the package. The defaults declared in
-// the origin content types part are kept.
+// content type of the extension when no part with it is left in the package.
 func (f *File) removeImageContentTypeIfUnused(ext string) {
 	if ext == "" {
 		return
@@ -576,11 +578,9 @@ func (f *File) nextShapeID(slide *decodeSlide) int {
 	return id + 1
 }
 
-// pictureLayout provides a function to calculate the offset and extents (in
-// EMU) of a new picture. By default the image is scaled to fit 80% of the
-// slide size (keeping the aspect ratio, without upscaling) and centered on
-// the slide. The position and the scale of the picture can be overridden by
-// the given picture options.
+// pictureLayout provides a function to calculate the offset and extents of
+// a new picture: by default the image is scaled to fit 80% of the slide
+// size (keeping the aspect ratio) and centered on the slide.
 func (f *File) pictureLayout(data []byte, opts *PictureOptions) (*Offset, *Extents) {
 	slideSize := slideSize{CY: 5143500, CX: 9144000}
 	if presentation, _ := f.presentationReader(); presentation != nil && presentation.SlideSize != nil {

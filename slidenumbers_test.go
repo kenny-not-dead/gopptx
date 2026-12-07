@@ -253,15 +253,15 @@ func TestSetSlideNumbersOptions(t *testing.T) {
 
 	size, bold := 1800, 1
 	opts := SlideNumberOptions{
-		Xfrm: &DecodeXfrm{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 8709025, Y: 4756150},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-		Run: &DecodeRunProperties{
+		Run: &RunProperties{
 			Size:  &size,
 			Bold:  &bold,
 			Latin: &Font{Typeface: "Arial"},
-			SolidFill: &DecodeSolidFill{
+			SolidFill: &SolidFill{
 				SolidRGBColor: &SolidRGBColor{Val: "FF0000"},
 			},
 		},
@@ -389,11 +389,11 @@ func TestSetSlideNumbersRoundTrip(t *testing.T) {
 
 	size := 1800
 	if err := f.SetSlideNumbers(true, SlideNumberOptions{
-		Xfrm: &DecodeXfrm{
+		Xfrm: &Xfrm{
 			Offset:  &Offset{X: 8709025, Y: 4756150},
 			Extents: &Extents{CX: 914400, CY: 457200},
 		},
-		Run: &DecodeRunProperties{Size: &size},
+		Run: &RunProperties{Size: &size},
 	}); err != nil {
 		t.Fatal(err)
 	}

@@ -13,9 +13,6 @@ import (
 )
 
 var (
-	// ErrPasswordLengthInvalid defined the error message on invalid password
-	// length.
-	ErrPasswordLengthInvalid = errors.New("password length invalid")
 	// ErrOptionsUnzipSizeLimit defined the error message for receiving
 	// invalid UnzipSizeLimit and UnzipXMLSizeLimit.
 	ErrOptionsUnzipSizeLimit = errors.New("the value of UnzipSizeLimit should be greater than or equal to UnzipXMLSizeLimit")
@@ -23,7 +20,7 @@ var (
 	// length overflow.
 	ErrMaxFilePathLength = fmt.Errorf("file path length exceeds maximum limit %d characters", MaxFilePathLength)
 	// ErrSave defined the error message for saving file.
-	ErrSave = errors.New("no path defined for file, consider File.WriteTo or File.Write")
+	ErrSave = errors.New("no path defined for file, use the SaveAs function to save the file to the given path")
 	// ErrSlideNameBlank is returned when the slide name is empty.
 	ErrSlideNameBlank = errors.New("the slide name can not be blank")
 	// ErrPresentationFileFormat defined the error message on receive an

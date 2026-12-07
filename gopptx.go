@@ -22,7 +22,24 @@ import (
 	"golang.org/x/net/html/charset"
 )
 
-// File define a populated slides file struct.
+// File defines a presentation file (.pptx): the package of the file (the
+// parts of the zip archive, the Pkg field), the presentation of the file
+// (the slides, the slide layouts and the slide masters, the Presentation
+// field), the theme of the file (the Theme field) and the options of the
+// file.
+//
+// The file is created by the NewFile function (the new file from the default
+// template of the presentation) or opened by the OpenFile or the OpenReader
+// function (the populated file). The parts of the opened file (the slides,
+// the slide layouts, the slide masters, the notes slides and the theme) are
+// read from the file when they are first requested by the API of the library
+// (the lazy reading of the parts), so the big file can be opened and
+// modified without the reading of the whole file.
+//
+// The file must be closed by the Close function after the work with the file
+// is finished, the same way the os.File is closed. The file is saved to the
+// origin path by the Save function and to the given path by the SaveAs
+// function.
 type File struct {
 	mu                            sync.Mutex
 	checked                       sync.Map
@@ -30,21 +47,45 @@ type File struct {
 	options                       *Options
 	tempFiles                     sync.Map
 	slideMap                      map[int]string
-	streams                       map[string]*StreamWriter
 	xmlAttr                       sync.Map
 	xmlHeader                     sync.Map
 	originalContentTypeExtensions []string
-	CharsetReader                 func(charset string, input io.Reader) (rdr io.Reader, err error)
-	ContentTypes                  *contentTypes
-	Path                          string
-	Pkg                           sync.Map
-	Presentation                  *decodePresentation
-	Relationships                 sync.Map
-	Slide                         sync.Map
-	SlideCount                    int
-	NotesSlides                   sync.Map
-	Theme                         *decodeTheme
-	ZipWriter                     func(io.Writer) ZipWriter
+	// CharsetReader is the function that resolves the charset of the XML
+	// part of the file by the charset name (the default is the
+	// charset.NewReaderLabel function of the
+	// golang.org/x/net/html/charset package).
+	CharsetReader func(charset string, input io.Reader) (rdr io.Reader, err error)
+	// ContentTypes is the content types part ([Content_Types].xml) of the
+	// file: the content types of the parts of the file.
+	ContentTypes *contentTypes
+	// Path is the path of the file opened by the OpenFile function. The
+	// Save function saves the file to the origin path.
+	Path string
+	// Pkg is the package of the file: the parts of the zip archive of the
+	// presentation (the XML parts, the rels parts, the media parts and the
+	// other parts), keyed by the path of the part in the archive.
+	Pkg sync.Map
+	// Presentation is the presentation part (ppt/presentation.xml) of the
+	// file: the slides, the slide masters and the slide layouts of the
+	// file.
+	Presentation *decodePresentation
+	// Relationships is the relationships of the file: the rels parts of
+	// the file (the .rels files of the package), keyed by the path of the part.
+	Relationships sync.Map
+	// Slide is the cache of the slides of the file, keyed by the path of
+	// the slide part in the archive.
+	Slide sync.Map
+	// SlideCount is the number of the slides of the file.
+	SlideCount int
+	// NotesSlides is the cache of the notes slides of the file, keyed by
+	// the path of the notes slide part in the archive.
+	NotesSlides sync.Map
+	// Theme is the theme part (ppt/theme/theme1.xml) of the file.
+	Theme *decodeTheme
+	// ZipWriter is the factory of the zip writer used by the Save and the
+	// SaveAs functions (the default is the zip.NewWriter function of the
+	// archive/zip package).
+	ZipWriter func(io.Writer) ZipWriter
 }
 
 // ZipWriter defines an interface for writing files to a ZIP archive. It
@@ -56,22 +97,30 @@ type ZipWriter interface {
 	Close() error
 }
 
+// Options defines the options of the presentation file: the limits of the
+// size of the content of the zip archive of the presentation (the
+// protection from the zip bomb) of the whole archive (the UnzipSizeLimit
+// field) and of the single XML part of the archive (the
+// UnzipXMLSizeLimit field).
 type Options struct {
-	MaxCalcIterations uint
-	Password          string
-	RawCellValue      bool
-	UnzipSizeLimit    int64
+	// UnzipSizeLimit is the max total size of the content of the zip
+	// archive of the presentation (the default is the UnzipSizeLimit
+	// constant, 1000 MB).
+	UnzipSizeLimit int64
+	// UnzipXMLSizeLimit is the max size of the single XML part of the zip
+	// archive of the presentation (the default is the StreamChunkSize
+	// constant, 16 MB).
 	UnzipXMLSizeLimit int64
-	TmpDir            string
-	ShortDatePattern  string
-	LongDatePattern   string
-	LongTimePattern   string
 }
 
-// OpenFile take the name of a presentation file and returns a populated
-// presentation file struct for it.
+// OpenFile provides a function to open the presentation file by the given
+// name and returns the populated file: the package of the presentation (the
+// parts of the file), the slides, the layouts, the masters, the notes slides
+// and the theme are read from the file when they are first requested by the
+// API of the library (the lazy reading of the parts).
 //
-// Close the file by Close function after opening the slides.
+// The file must be closed by the Close function after the work with the
+// file is finished, the same way the os.File is closed.
 func OpenFile(filename string, opts ...Options) (*File, error) {
 	file, err := os.Open(filepath.Clean(filename))
 	if err != nil {
@@ -102,7 +151,8 @@ func newFile() *File {
 	}
 }
 
-// checkOpenReaderOptions check and validate options field value for open reader.
+// checkOpenReaderOptions checks and validates the values of the options of
+// the file for the open reader.
 func (f *File) checkOpenReaderOptions() error {
 	if f.options.UnzipSizeLimit == 0 {
 		f.options.UnzipSizeLimit = max(f.options.UnzipXMLSizeLimit, UnzipSizeLimit)
@@ -113,10 +163,12 @@ func (f *File) checkOpenReaderOptions() error {
 	if f.options.UnzipXMLSizeLimit > f.options.UnzipSizeLimit {
 		return ErrOptionsUnzipSizeLimit
 	}
-	return nil //f.checkDateTimePattern()
+	return nil
 }
 
-// OpenReader read data stream from io.Reader and return a populated presentation file.
+// OpenReader provides a function to read the data stream of the presentation
+// (the content of the .pptx file) from the given io.Reader and returns the
+// populated file, the same way the OpenFile function does it.
 func OpenReader(r io.Reader, opts ...Options) (*File, error) {
 	b, err := io.ReadAll(r)
 	if err != nil {

@@ -16,12 +16,12 @@ import (
 )
 
 // cellText returns the plain text of the cell of the table.
-func cellText(t *testing.T, table decodeGraphicFrame, row, col int) string {
+func cellText(t *testing.T, table GraphicFrame, row, col int) string {
 	t.Helper()
-	data, ok := table.tableData()
-	if !ok {
+	if table.Graphic == nil || table.Graphic.GraphicData == nil || table.Graphic.GraphicData.TableData == nil {
 		t.Fatal("the graphic frame has no table")
 	}
+	data := table.Graphic.GraphicData.TableData
 	if row < 0 || row >= len(data.TableRows) {
 		t.Fatalf("row %d out of range", row)
 	}
@@ -79,10 +79,10 @@ func TestAddTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, ok := table.tableData()
-	if !ok {
+	if table.Graphic == nil || table.Graphic.GraphicData == nil || table.Graphic.GraphicData.TableData == nil {
 		t.Fatal("the graphic frame has no table")
 	}
+	data := table.Graphic.GraphicData.TableData
 	if len(data.TableRows) != 2 {
 		t.Fatalf("expected 2 rows, got %d", len(data.TableRows))
 	}
@@ -132,11 +132,11 @@ func TestSetTableCell(t *testing.T) {
 	bold := 1
 	size := 1800
 	arial := &Font{Typeface: "Arial"}
-	if err := f.SetTableCell(slideID, tableID, 1, 1, DecodeTextBody{
-		BodyProperties: &DecodeBodyProperties{},
-		Paragraph: []DecodeParagraph{{
-			Runs: []DecodeRuns{{
-				RunProperties: &DecodeRunProperties{
+	if err := f.SetTableCell(slideID, tableID, 1, 1, TextBody{
+		BodyProperties: &BodyProperties{},
+		Paragraph: []Paragraph{{
+			Runs: []Runs{{
+				RunProperties: &RunProperties{
 					Bold:  &bold,
 					Size:  &size,
 					Latin: arial,
@@ -177,16 +177,92 @@ func TestSetTableCell(t *testing.T) {
 	if got := cellText(t, table2, 0, 0); got != "plain" {
 		t.Fatalf("after the reload the cell (0, 0) = %q, want \"plain\"", got)
 	}
-	data, ok := table2.tableData()
-	if !ok {
+	if table2.Graphic == nil || table2.Graphic.GraphicData == nil || table2.Graphic.GraphicData.TableData == nil {
 		t.Fatal("the table is not read back")
 	}
+	data := table2.Graphic.GraphicData.TableData
 	run := data.TableRows[1].TableCells[1].TextBody.Paragraph[0].Runs[0]
 	if run.Text != "styled" || run.RunProperties == nil ||
 		run.RunProperties.Bold == nil || *run.RunProperties.Bold != bold ||
 		run.RunProperties.Size == nil || *run.RunProperties.Size != size ||
 		run.RunProperties.Latin == nil || run.RunProperties.Latin.Typeface != "Arial" {
 		t.Fatalf("after the reload the run of the cell (1, 1) is not preserved: %+v", run)
+	}
+}
+
+// TestSetTableCellProperties checks that SetTableCellProperties sets the
+// cell properties (the a:tcPr element) of the table cell: the margins, the
+// anchor, the borders and the fill are written to the cell on save and read
+// back, the properties of the other cells are not touched.
+func TestSetTableCellProperties(t *testing.T) {
+	f := NewFile()
+	defer f.Close()
+	slideID := f.GetSlideList()[0]
+
+	tableID, err := f.AddTable(slideID, &TableOptions{Rows: 2, Cols: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	marL, marR := 91440, 91440
+	anchor := "ctr"
+	if err := f.SetTableCellProperties(slideID, tableID, 0, 0, TableCellProperties{
+		MarL: &marL, MarR: &marR,
+		Anchor:    &anchor,
+		SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "2E75B6"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	width := 12700
+	if err := f.SetTableCellProperties(slideID, tableID, 1, 1, TableCellProperties{
+		BorderBottom: &Line{Width: &width, SolidFill: &SolidFill{SolidRGBColor: &SolidRGBColor{Val: "D9D9D9"}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// the cell that is out of the table returns the error
+	if err := f.SetTableCellProperties(slideID, tableID, 2, 0, TableCellProperties{}); !errors.As(err, new(ErrTableCellInvalid)) {
+		t.Fatalf("expected ErrTableCellInvalid, got %v", err)
+	}
+	if err := f.SetTableCellProperties(slideID, 999, 0, 0, TableCellProperties{}); !errors.As(err, new(ErrTableNotExist)) {
+		t.Fatalf("expected ErrTableNotExist, got %v", err)
+	}
+
+	// save and read back: the cell properties are preserved
+	out := filepath.Join(t.TempDir(), "table-props.pptx")
+	if err := f.SaveAs(out); err != nil {
+		t.Fatal(err)
+	}
+	f2, err := OpenFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f2.Close()
+
+	table2, err := f2.GetTable(slideID, tableID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := table2.Graphic.GraphicData.TableData
+	header := data.TableRows[0].TableCells[0].TableCellProperties
+	if header == nil || header.MarL == nil || *header.MarL != marL ||
+		header.Anchor == nil || *header.Anchor != "ctr" ||
+		header.SolidFill == nil || header.SolidFill.SolidRGBColor == nil ||
+		header.SolidFill.SolidRGBColor.Val != "2E75B6" {
+		t.Fatalf("the properties of the header cell are not preserved: %+v", header)
+	}
+	body := data.TableRows[1].TableCells[1].TableCellProperties
+	if body == nil || body.BorderBottom == nil ||
+		body.BorderBottom.Width == nil || *body.BorderBottom.Width != width ||
+		body.BorderBottom.SolidFill == nil || body.BorderBottom.SolidFill.SolidRGBColor == nil ||
+		body.BorderBottom.SolidFill.SolidRGBColor.Val != "D9D9D9" {
+		t.Fatalf("the border of the body cell is not preserved: %+v", body)
+	}
+	// the cell without the set properties keeps the empty tcPr (the cell
+	// inherits the table style, no fill is written)
+	plain := data.TableRows[0].TableCells[1].TableCellProperties
+	if plain == nil || plain.SolidFill != nil || plain.BorderBottom != nil {
+		t.Fatalf("the cell (0, 1) got the properties of the other cells: %+v", plain)
 	}
 }
 

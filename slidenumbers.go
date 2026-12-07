@@ -30,13 +30,13 @@ type SlideNumberOptions struct {
 	// Xfrm is the position and the size of the slide number placeholder in
 	// the layout: the offset from the top-left corner of the slide and the
 	// extents, in EMU.
-	Xfrm *DecodeXfrm
+	Xfrm *Xfrm
 	// Run is the properties of the number text written to the run
 	// properties (a:rPr) of the slide number field (a:fld) of the
 	// placeholder: the size in hundredths of a point (Size), the color
 	// (SolidFill), the typeface (Latin, EastAsian, ComplexScript), the bold
 	// (Bold), and so on.
-	Run *DecodeRunProperties
+	Run *RunProperties
 }
 
 // SetSlideNumbers enables (or disables, when enable is false) the slide
@@ -78,11 +78,11 @@ type SlideNumberOptions struct {
 //
 //	size := 1800
 //	if err := f.SetSlideNumbers(true, gopptx.SlideNumberOptions{
-//	    Xfrm: &gopptx.DecodeXfrm{
+//	    Xfrm: &gopptx.Xfrm{
 //	        Offset:  &gopptx.Offset{X: 8709025, Y: 4756150},
 //	        Extents: &gopptx.Extents{CX: 914400, CY: 457200},
 //	    },
-//	    Run: &gopptx.DecodeRunProperties{
+//	    Run: &gopptx.RunProperties{
 //	        Size:  &size,
 //	        Latin: &gopptx.Font{Typeface: "Arial"},
 //	    },
@@ -200,10 +200,8 @@ var masterHFSldNumRe = regexp.MustCompile(`sldNum="([^"]*)"`)
 // the slide master part.
 var masterRootPrefixRe = regexp.MustCompile(`^<\?xml[^>]*\?>\s*<([A-Za-z0-9]+):sldMaster`)
 
-// setMasterSlideNumberFlag provides a function to set the "sldNum" flag of
-// the "p:hf" element of the slide master (creating the element when it is
-// absent): the flag enables or disables the slide number placeholder of the
-// presentation.
+// setMasterSlideNumberFlag provides a function to set the sldNum flag of
+// the p:hf element of the slide master (created when absent).
 func (f *File) setMasterSlideNumberFlag(path string, enable bool) error {
 	raw := f.readBytes(path)
 	value := "0"
@@ -263,10 +261,8 @@ const slideLayoutPhTypeSldNum = "sldNum"
 var mcAlternateContentRe = regexp.MustCompile(`(?s)<mc:AlternateContent.*?</mc:AlternateContent>`)
 
 // ensureLayoutSlideNumber provides a function to ensure the slide number
-// placeholder (p:ph type="sldNum") with the slide number field (a:fld
-// type="slidenum") in the slide layout, apply the options to the placeholder
-// (the position and the properties of the number text) and save the modified
-// layout part.
+// placeholder with the slide number field in the slide layout, applying
+// the options to the placeholder.
 func (f *File) ensureLayoutSlideNumber(path string, options SlideNumberOptions) error {
 	raw := f.readBytes(path)
 
@@ -300,7 +296,7 @@ func (f *File) ensureLayoutSlideNumber(path string, options SlideNumberOptions) 
 				ds.CommonSlideData.ShapeTree.Children = append(
 					ds.CommonSlideData.ShapeTree.Children, decodeShapeTreeChild{Shape: found})
 			} else {
-				found.ShapeProperties = new(DecodeShapeProperties)
+				found.ShapeProperties = new(ShapeProperties)
 			}
 		}
 		if found.ShapeProperties.Xfrm != options.Xfrm {
@@ -329,13 +325,10 @@ func (f *File) ensureLayoutSlideNumber(path string, options SlideNumberOptions) 
 }
 
 // newSlideNumberPlaceholderShape provides a function to create the shape of
-// the slide number placeholder of the slide layout (p:ph type="sldNum")
-// with the slide number field (a:fld type="slidenum"). The id of the shape
-// is the next free id of the layout, the index of the placeholder is the
-// standard 12 (or the next free index when 12 is used by the other
-// placeholder).
-func (f *File) newSlideNumberPlaceholderShape(ds *decodeSlideLayout, run ...*DecodeRunProperties) *decodeShape {
-	var runProps *DecodeRunProperties
+// the slide number placeholder of the slide layout, with the slide number
+// field (the placeholder index is the standard 12 when free).
+func (f *File) newSlideNumberPlaceholderShape(ds *decodeSlideLayout, run ...*RunProperties) *decodeShape {
+	var runProps *RunProperties
 	if len(run) > 0 && run[0] != nil {
 		runProps = run[0]
 	}
@@ -356,29 +349,27 @@ func (f *File) newSlideNumberPlaceholderShape(ds *decodeSlideLayout, run ...*Dec
 			CommonNonVisualShapeProperties: new(decodeCommonNonVisualShapeProperties),
 			NonVisualProperties:            &decodeNonVisualProperties{Ph: &Ph{Idx: &idx, Type: &phType}},
 		},
-		ShapeProperties: new(DecodeShapeProperties),
-		TextBody: &DecodeTextBody{
-			BodyProperties: &DecodeBodyProperties{},
-			Paragraph:      []DecodeParagraph{{Field: []DecodeField{field}}},
+		ShapeProperties: new(ShapeProperties),
+		TextBody: &TextBody{
+			BodyProperties: &BodyProperties{},
+			Paragraph:      []Paragraph{{Field: []Field{field}}},
 		},
 	}
 }
 
 // ensureSlideNumberField provides a function to ensure the slide number
-// field (a:fld type="slidenum") in the text body of the slide number
-// placeholder, with the given run properties of the field. It returns true
-// when the text body is modified.
-func (f *File) ensureSlideNumberField(shape *decodeShape, run *DecodeRunProperties) bool {
+// field in the text body of the slide number placeholder.
+func (f *File) ensureSlideNumberField(shape *decodeShape, run *RunProperties) bool {
 	tb := shape.TextBody
 	if tb == nil {
-		tb = &DecodeTextBody{
-			BodyProperties: &DecodeBodyProperties{},
-			Paragraph:      []DecodeParagraph{{}},
+		tb = &TextBody{
+			BodyProperties: &BodyProperties{},
+			Paragraph:      []Paragraph{{}},
 		}
 		shape.TextBody = tb
 	}
 
-	var field *DecodeField
+	var field *Field
 	for i := range tb.Paragraph {
 		for j := range tb.Paragraph[i].Field {
 			if tb.Paragraph[i].Field[j].Type == FieldSlideNumber {
@@ -401,11 +392,11 @@ func (f *File) ensureSlideNumberField(shape *decodeShape, run *DecodeRunProperti
 		fld.RunProperties = run
 	}
 	if len(tb.Paragraph) == 0 {
-		tb.Paragraph = []DecodeParagraph{{}}
+		tb.Paragraph = []Paragraph{{}}
 	}
-	tb.Paragraph[0] = DecodeParagraph{
+	tb.Paragraph[0] = Paragraph{
 		ParagraphProperties: tb.Paragraph[0].ParagraphProperties,
-		Field:               []DecodeField{fld},
+		Field:               []Field{fld},
 	}
 
 	return true
@@ -467,8 +458,7 @@ var slideLayoutPhIdxRe = regexp.MustCompile(`idx="(\d+)"`)
 
 // slideNumbersExplicitlyEnabled reports whether the slide numbers are
 // explicitly enabled by the sldNum flag of the p:hf element of the first
-// slide master (the flag of the value "1" or "true"; the absent flag is the
-// schema default, it does not count as enabled).
+// slide master (the absent flag is the schema default, not enabled).
 func (f *File) slideNumbersExplicitlyEnabled() bool {
 	paths := f.slideMasterPaths()
 	if len(paths) == 0 {
@@ -488,13 +478,8 @@ func (f *File) slideNumbersExplicitlyEnabled() bool {
 }
 
 // ensureSlideSlideNumber provides a function to ensure the slide number
-// placeholder (p:ph type="sldNum") of the slide: the placeholder with the
-// slide number field (a:fld type="slidenum") of the same id and the same
-// cached value as the field of the slide number placeholder of the layout of
-// the slide (the same as the files of Google Slides). The position and the
-// format of the number are inherited from the placeholder of the layout of
-// the slide. The part of the slide is not modified when the placeholder is
-// already in the slide.
+// placeholder of the slide, with the same field as the placeholder of the
+// layout of the slide (the format is inherited from the layout).
 func (f *File) ensureSlideSlideNumber(slideID int) error {
 	path, ok := f.getSlideXMLPath(slideID)
 	if !ok {
@@ -542,10 +527,10 @@ func (f *File) ensureSlideSlideNumber(slideID int) error {
 				CommonNonVisualShapeProperties: new(decodeCommonNonVisualShapeProperties),
 				NonVisualProperties:            &decodeNonVisualProperties{Ph: &Ph{Idx: &idx, Type: &phType}},
 			},
-			ShapeProperties: new(DecodeShapeProperties),
-			TextBody: &DecodeTextBody{
-				BodyProperties: &DecodeBodyProperties{},
-				Paragraph:      []DecodeParagraph{{Field: []DecodeField{field}}},
+			ShapeProperties: new(ShapeProperties),
+			TextBody: &TextBody{
+				BodyProperties: &BodyProperties{},
+				Paragraph:      []Paragraph{{Field: []Field{field}}},
 			},
 		}},
 	)
@@ -579,10 +564,8 @@ func (f *File) slideLayoutPartPath(slidePath string) string {
 	return ""
 }
 
-// slideLayoutSldNumPhBlock provides the block of the slide number
-// placeholder (the p:sp element with the p:ph type="sldNum" element) of the
-// layout of the slide. It returns ok=false when the layout of the slide or
-// the placeholder of the layout is not found.
+// slideLayoutSldNumPhBlock provides the raw block of the slide number
+// placeholder of the layout of the slide (ok=false when not found).
 func (f *File) slideLayoutSldNumPhBlock(slidePath string) (block string, ok bool) {
 	layoutPath := f.slideLayoutPartPath(slidePath)
 	if layoutPath == "" {
@@ -604,10 +587,7 @@ func (f *File) slideLayoutSldNumPhBlock(slidePath string) (block string, ok bool
 
 // slideLayoutSlideNumberIndex provides a function to get the index of the
 // slide number placeholder of the layout of the slide (the placeholder of
-// the slide gets the same index, so the placeholder of the slide inherits
-// the properties of the placeholder of the layout). It returns the standard
-// index 12 when the layout of the slide or the placeholder of the layout is
-// not found.
+// the slide gets the same index; the default is the standard 12).
 func (f *File) slideLayoutSlideNumberIndex(slidePath string) int {
 	block, ok := f.slideLayoutSldNumPhBlock(slidePath)
 	if !ok {
@@ -628,10 +608,8 @@ func (f *File) slideLayoutSlideNumberIndex(slidePath string) int {
 }
 
 // saveSlideLayout provides a function to save the slide layout part after
-// the serialize structure (the same way the slideWriter saves the slide
-// part). The root element of the part keeps its origin attributes (the
-// namespaces and the attributes, for example the "type" attribute of the
-// layout).
+// the serialize: the root element keeps its origin attributes (for example
+// the type attribute of the layout).
 func (f *File) saveSlideLayout(path string, ds *decodeSlideLayout) error {
 	if _, ok := f.xmlAttr.Load(path); !ok {
 		f.xmlAttr.Store(path, getRootElement(f.xmlNewDecoder(bytes.NewReader(f.readBytes(path)))))
@@ -645,13 +623,13 @@ func (f *File) saveSlideLayout(path string, ds *decodeSlideLayout) error {
 		}
 	}
 
-	var clrMapOverride *ColorMapOverride
+	var clrMapOverride *encodeColorMapOverride
 	if ds.ColorMapOverride != nil {
-		clrMapOverride = &ColorMapOverride{MasterColorMapping: ds.ColorMapOverride.MasterClrMapping}
+		clrMapOverride = &encodeColorMapOverride{MasterColorMapping: ds.ColorMapOverride.MasterClrMapping}
 	}
 
 	var (
-		shapes []Shape
+		shapes []encodeShape
 		order  []shapeTreeOrderEntry
 	)
 	for i := range ds.CommonSlideData.ShapeTree.Children {
@@ -669,10 +647,10 @@ func (f *File) saveSlideLayout(path string, ds *decodeSlideLayout) error {
 		XMLNSP14: NameSpacePowerPointR14.Value,
 		XMLNSP15: NameSpacePowerPointR15.Value,
 		XMLNSMC:  SourceRelationshipCompatibility.Value,
-		CommonSlideData: SlideData{
+		CommonSlideData: encodeSlideData{
 			Name:       ds.CommonSlideData.Name,
 			Background: newBG(ds.CommonSlideData.Background),
-			ShapeTree: ShapeTree{
+			ShapeTree: encodeShapeTree{
 				NonVisualGroupShapeProperties: newNonVisualGroupShapeProperties(ds.CommonSlideData.ShapeTree.NonVisualGroupShapeProperties),
 				GroupShapeProperties:          newGroupShapeProperties(ds.CommonSlideData.ShapeTree.GroupShapeProperties),
 				Shape:                         shapes,

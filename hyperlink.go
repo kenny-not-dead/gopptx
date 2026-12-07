@@ -52,9 +52,10 @@ const (
 // the end paragraph run properties of the first paragraph when the shape
 // text has no runs), so the whole shape text becomes the link; for a picture
 // the hyperlink is set to the common non-visual properties of the picture,
-// so the whole picture becomes the link. The shape (or the picture) is
-// searched in the shape tree recursively, the shapes and the pictures inside
-// the group shapes are found by their ids, the same way. The hyperlink
+// so the whole picture becomes the link. The shapes, the pictures, the
+// connectors and the group shapes are searched in the shape tree
+// recursively, the children of the group shapes are found by their ids, the
+// same way. The hyperlink
 // element (a:hlinkClick) of the run properties and of the common non-visual
 // properties is preserved on the round trip, so the links of the loaded
 // presentation are not lost on save.
@@ -78,12 +79,13 @@ func (f *File) SetShapeHyperLink(slideID, shapeID int, link string, linkType Lin
 	}
 
 	shape, pic, grp := findShapeInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	conn := findTreeConnector(slide.CommonSlideData.ShapeTree.Children, shapeID)
 
-	if shape == nil && pic == nil && grp == nil {
+	if shape == nil && pic == nil && grp == nil && conn == nil {
 		return ErrShapeNotExist{shapeID}
 	}
 
-	var hlink *Hyperlink
+	var hlink *encodeHyperlink
 	switch linkType {
 	case LinkTypeExternal:
 		hlink, err = f.shapeHyperlinkRelationship(slideID, link)
@@ -100,6 +102,10 @@ func (f *File) SetShapeHyperLink(slideID, shapeID int, link string, linkType Lin
 
 		if grp != nil {
 			grp.NonVisualGroupShapeProperties.CommonNonVisualProperties.HyperlinkClick = nil
+		}
+
+		if conn != nil {
+			conn.NonVisualConnectorProperties.CommonNonVisualProperties.HyperlinkClick = nil
 		}
 
 		slidePath, _ := f.getSlideXMLPath(slideID)
@@ -123,13 +129,19 @@ func (f *File) SetShapeHyperLink(slideID, shapeID int, link string, linkType Lin
 	case shape != nil:
 		setShapeRunHyperlinks(shape, hlink)
 	case pic != nil:
-		pic.NonVisualPictureProperties.CommonNonVisualProperties.HyperlinkClick = &DecodeHyperlink{
+		pic.NonVisualPictureProperties.CommonNonVisualProperties.HyperlinkClick = &Hyperlink{
+			ID:      hlink.ID,
+			Action:  hlink.Action,
+			Tooltip: hlink.Tooltip,
+		}
+	case conn != nil:
+		conn.NonVisualConnectorProperties.CommonNonVisualProperties.HyperlinkClick = &Hyperlink{
 			ID:      hlink.ID,
 			Action:  hlink.Action,
 			Tooltip: hlink.Tooltip,
 		}
 	default:
-		grp.NonVisualGroupShapeProperties.CommonNonVisualProperties.HyperlinkClick = &DecodeHyperlink{
+		grp.NonVisualGroupShapeProperties.CommonNonVisualProperties.HyperlinkClick = &Hyperlink{
 			ID:      hlink.ID,
 			Action:  hlink.Action,
 			Tooltip: hlink.Tooltip,
@@ -144,9 +156,9 @@ func (f *File) SetShapeHyperLink(slideID, shapeID int, link string, linkType Lin
 // hyperlink, otherwise it returns false and an empty link address: the
 // target of the hyperlink relationship for the URL links (LinkTypeExternal)
 // and the id of the target slide for the internal links (LinkTypeLocation).
-// The shape (or the picture) is searched in the shape tree recursively, the
-// shapes and the pictures inside the group shapes are found by their ids,
-// the same way.
+// The shapes, the pictures, the connectors and the group shapes are
+// searched in the shape tree recursively, the children of the group shapes
+// are found by their ids, the same way.
 //
 // For example, get the hyperlink of the shape with the id 7 on the slide
 // with the id 256:
@@ -159,14 +171,19 @@ func (f *File) GetShapeHyperLink(slideID, shapeID int) (bool, string, error) {
 	}
 
 	shape, pic, grp := findShapeInTree(slide.CommonSlideData.ShapeTree.Children, shapeID)
+	conn := findTreeConnector(slide.CommonSlideData.ShapeTree.Children, shapeID)
 
-	if shape == nil && pic == nil && grp == nil {
+	if shape == nil && pic == nil && grp == nil && conn == nil {
 		return false, "", ErrShapeNotExist{shapeID}
 	}
 
 	var id string
 	if grp != nil {
 		if cnv := grp.NonVisualGroupShapeProperties.CommonNonVisualProperties; cnv != nil && cnv.HyperlinkClick != nil {
+			id = cnv.HyperlinkClick.ID
+		}
+	} else if conn != nil {
+		if cnv := conn.NonVisualConnectorProperties.CommonNonVisualProperties; cnv != nil && cnv.HyperlinkClick != nil {
 			id = cnv.HyperlinkClick.ID
 		}
 	} else {
@@ -210,69 +227,39 @@ func (f *File) GetShapeHyperLinks(slideID int, linkType LinkType) ([]int, error)
 }
 
 // findShapeInTree provides a function to find the shape, the picture or the
-// group shape by the given id in the shape tree, recursing into the group
-// shapes. It returns the found element (one of them is non-nil) or three nil
-// values when the element is not found.
+// group shape by the id in the shape tree, recursing into the groups.
 func findShapeInTree(children []decodeShapeTreeChild, shapeID int) (*decodeShape, *decodePicture, *decodeGroupShape) {
-	for i := range children {
-		child := &children[i]
-		if shapeIDMatch(child.Shape, shapeID) {
-			return child.Shape, nil, nil
-		}
-		if shapeIDMatchPicture(child.Picture, shapeID) {
-			return nil, child.Picture, nil
-		}
-		if child.GroupShape != nil && child.GroupShape.NonVisualGroupShapeProperties != nil &&
-			child.GroupShape.NonVisualGroupShapeProperties.CommonNonVisualProperties != nil &&
-			child.GroupShape.NonVisualGroupShapeProperties.CommonNonVisualProperties.ID == shapeID {
-			return nil, nil, child.GroupShape
-		}
-		if child.GroupShape != nil {
-			if shape, pic, grp := findShapeInTree(child.GroupShape.Children, shapeID); shape != nil || pic != nil || grp != nil {
-				return shape, pic, grp
-			}
-		}
+	child := findTreeChild(children, shapeID)
+	if child == nil {
+		return nil, nil, nil
 	}
 
-	return nil, nil, nil
+	return child.Shape, child.Picture, child.GroupShape
 }
 
-// shapeIDMatch reports whether the given shape or picture (or both are nil)
-// has the given shape id.
-func shapeIDMatch(shape *decodeShape, shapeID int) bool {
-	if shape != nil && shape.NonVisualShapeProperties != nil &&
-		shape.NonVisualShapeProperties.CommonNonVisualProperties != nil {
-		return shape.NonVisualShapeProperties.CommonNonVisualProperties.ID == shapeID
+// findTreeConnector provides a function to find the connector (the p:cxnSp
+// element) by the id in the shape tree, recursing into the group shapes.
+func findTreeConnector(children []decodeShapeTreeChild, shapeID int) *decodeConnector {
+	child := findTreeChild(children, shapeID)
+	if child == nil {
+		return nil
 	}
 
-	return false
-}
-
-func shapeIDMatchPicture(pic *decodePicture, shapeID int) bool {
-	if pic != nil && pic.NonVisualPictureProperties != nil &&
-		pic.NonVisualPictureProperties.CommonNonVisualProperties != nil {
-		return pic.NonVisualPictureProperties.CommonNonVisualProperties.ID == shapeID
-	}
-
-	return false
+	return child.Connector
 }
 
 // shapeHyperlinkRelationship provides a function to add the hyperlink
-// relationship to the slide rels part and returns the hyperlink element with
-// the relationship id. An existing hyperlink relationship with the same
-// target is reused.
-func (f *File) shapeHyperlinkRelationship(slideID int, target string) (*Hyperlink, error) {
+// relationship to the slide rels part, the same target is reused.
+func (f *File) shapeHyperlinkRelationship(slideID int, target string) (*encodeHyperlink, error) {
 	slidePath, _ := f.getSlideXMLPath(slideID)
 
 	return f.partHyperlinkRelationship(slidePath, f.getSlideRelsPath(slidePath), target), nil
 }
 
 // partHyperlinkRelationship provides a function to add the hyperlink
-// relationship to the rels part of the given part (the slide, the slide
-// master or the slide layout) and returns the hyperlink element with the
-// relationship id. An existing hyperlink relationship with the same target
-// is reused.
-func (f *File) partHyperlinkRelationship(partPath, relsPath, target string) *Hyperlink {
+// relationship to the rels part of the given part, the same target is
+// reused.
+func (f *File) partHyperlinkRelationship(partPath, relsPath, target string) *encodeHyperlink {
 	// the hyperlink element references the relationship (r:id), so the part
 	// root element must declare the relationships namespace
 	f.addNameSpaces(partPath, SourceRelationship)
@@ -293,7 +280,7 @@ func (f *File) partHyperlinkRelationship(partPath, relsPath, target string) *Hyp
 		rID = f.addRels(relsPath, SourceRelationshipHyperlink, target, "External")
 	}
 
-	return &Hyperlink{ID: "rId" + strconv.Itoa(rID)}
+	return &encodeHyperlink{ID: "rId" + strconv.Itoa(rID)}
 }
 
 // actionSlideJump is the action of the internal hyperlink to the slide of
@@ -303,11 +290,9 @@ func (f *File) partHyperlinkRelationship(partPath, relsPath, target string) *Hyp
 const actionSlideJump = "ppaction://hlinksldjump"
 
 // shapeLocationRelationship provides a function to add the relationship to
-// the target slide of the internal hyperlink to the slide rels part and
-// returns the hyperlink element with the relationship id and the slide jump
-// action. The link is the id of the target slide. An existing relationship
-// with the same target is reused.
-func (f *File) shapeLocationRelationship(slideID int, link string) (*Hyperlink, error) {
+// the target slide of the internal hyperlink to the slide rels part, the
+// link is the id of the target slide.
+func (f *File) shapeLocationRelationship(slideID int, link string) (*encodeHyperlink, error) {
 	targetSlideID, err := strconv.Atoi(link)
 	if err != nil {
 		return nil, ErrLinkTargetInvalid{Target: link}
@@ -319,13 +304,8 @@ func (f *File) shapeLocationRelationship(slideID int, link string) (*Hyperlink, 
 
 // partLocationRelationship provides a function to add the relationship to
 // the target slide of the internal hyperlink to the rels part of the given
-// part (the slide, the slide master or the slide layout) and returns the
-// hyperlink element with the relationship id and the slide jump action. The
-// target of the relationship is the relative path of the target slide part
-// (the part name for the slide, the "../slides/slideN.xml" path for the
-// slide master and the slide layout). An existing relationship with the same
-// target is reused.
-func (f *File) partLocationRelationship(partPath, relsPath string, targetSlideID int) (*Hyperlink, error) {
+// part (the target is the relative path of the target slide part).
+func (f *File) partLocationRelationship(partPath, relsPath string, targetSlideID int) (*encodeHyperlink, error) {
 	targetPath, ok := f.getSlideXMLPath(targetSlideID)
 	if !ok {
 		return nil, ErrSlideNotExist{SlideID: targetSlideID}
@@ -359,23 +339,21 @@ func (f *File) partLocationRelationship(partPath, relsPath string, targetSlideID
 		rID = f.addRels(relsPath, SourceRelationshipSlide, target, "")
 	}
 
-	return &Hyperlink{ID: "rId" + strconv.Itoa(rID), Action: actionSlideJump}, nil
+	return &encodeHyperlink{ID: "rId" + strconv.Itoa(rID), Action: actionSlideJump}, nil
 }
 
 // setShapeRunHyperlinks provides a function to set the hyperlink element to
-// all the runs of the shape text (to the end paragraph run properties of the
-// first paragraph when the shape text has no runs), the same as PowerPoint
-// does for the linked text.
-func setShapeRunHyperlinks(shape *decodeShape, hlink *Hyperlink) {
+// all the runs of the shape text, the same as PowerPoint does.
+func setShapeRunHyperlinks(shape *decodeShape, hlink *encodeHyperlink) {
 	if shape.TextBody == nil {
 		return
 	}
 
-	set := func(rp **DecodeRunProperties) {
+	set := func(rp **RunProperties) {
 		if *rp == nil {
-			*rp = new(DecodeRunProperties)
+			*rp = new(RunProperties)
 		}
-		(*rp).HyperlinkClick = &DecodeHyperlink{ID: hlink.ID, Action: hlink.Action, Tooltip: hlink.Tooltip}
+		(*rp).HyperlinkClick = &Hyperlink{ID: hlink.ID, Action: hlink.Action, Tooltip: hlink.Tooltip}
 	}
 	runCount := 0
 	for p := range shape.TextBody.Paragraph {
@@ -410,10 +388,8 @@ func clearShapeRunHyperlinks(shape *decodeShape) {
 	}
 }
 
-// shapeTreeUsedLinkIDs provides a function to get the ids of the hyperlink
-// relationships (the URLs links) and the relationships to the slides (the
-// internal links) that are used by the shapes, the pictures, the connectors
-// and the groups (the shapes of the groups, recursively) of the shape tree.
+// shapeTreeUsedLinkIDs provides a function to get the ids of the link
+// relationships that are used by the shapes of the shape tree.
 func shapeTreeUsedLinkIDs(children []decodeShapeTreeChild) map[string]bool {
 	used := map[string]bool{}
 	mark := func(id string) {
@@ -481,10 +457,8 @@ func shapeTreeUsedLinkIDs(children []decodeShapeTreeChild) map[string]bool {
 	return used
 }
 
-// removeUnusedLinkRels provides a function to remove the hyperlink
-// relationships (the URL links) and the relationships to the slides (the
-// internal links) that are not used by any shape of the part from the rels
-// part of the given part (the slide, the slide master or the slide layout).
+// removeUnusedLinkRels provides a function to remove the link relationships
+// that are not used by any shape of the part.
 func (f *File) removeUnusedLinkRels(partPath string, used map[string]bool) {
 	rels, _ := f.relsReader(f.getSlideRelsPath(partPath))
 	if rels == nil {
@@ -502,11 +476,8 @@ func (f *File) removeUnusedLinkRels(partPath string, used map[string]bool) {
 }
 
 // partHyperlinkTarget provides a function to get the target of the shape
-// hyperlink by the relationship id in the rels part of the given part (the
-// slide, the slide master or the slide layout): the target of the hyperlink
-// relationship for the URL links (LinkTypeExternal) and the id of the target
-// slide for the internal links (LinkTypeLocation). It returns false and an
-// empty target when the relationship is not found.
+// hyperlink by the relationship id: the URL target or the id of the target
+// slide (false when the relationship is not found).
 func (f *File) partHyperlinkTarget(partPath, relsPath, rID string) (bool, string, error) {
 	rels, _ := f.relsReader(relsPath)
 	if rels == nil {
@@ -530,12 +501,9 @@ func (f *File) partHyperlinkTarget(partPath, relsPath, rID string) (bool, string
 	return false, "", nil
 }
 
-// shapeTreeHyperlinkIDs provides a function to get the shape ids that contain
-// hyperlinks in the shape tree (the slide, the slide master or the slide
-// layout part). The linkType filters the links: LinkTypeExternal for the URL
-// links, LinkTypeLocation for the internal links to the parts of the
-// presentation and LinkTypeNone for the shapes without hyperlinks. When the
-// linkType is empty, all the shapes with hyperlinks are returned.
+// shapeTreeHyperlinkIDs provides a function to get the shape ids that
+// contain hyperlinks in the shape tree, filtered by the link type (all the
+// shapes with hyperlinks when the link type is empty).
 func (f *File) shapeTreeHyperlinkIDs(children []decodeShapeTreeChild, relsPath string, linkType LinkType) []int {
 	var ids []int
 	rels, _ := f.relsReader(relsPath)
@@ -568,6 +536,10 @@ func (f *File) shapeTreeHyperlinkIDs(children []decodeShapeTreeChild, relsPath s
 		if child.Picture != nil && child.Picture.NonVisualPictureProperties != nil &&
 			child.Picture.NonVisualPictureProperties.CommonNonVisualProperties != nil {
 			shapeID = child.Picture.NonVisualPictureProperties.CommonNonVisualProperties.ID
+		}
+		if child.Connector != nil && child.Connector.NonVisualConnectorProperties != nil &&
+			child.Connector.NonVisualConnectorProperties.CommonNonVisualProperties != nil {
+			shapeID = child.Connector.NonVisualConnectorProperties.CommonNonVisualProperties.ID
 		}
 		if child.GroupShape != nil && child.GroupShape.NonVisualGroupShapeProperties != nil &&
 			child.GroupShape.NonVisualGroupShapeProperties.CommonNonVisualProperties != nil {
@@ -602,9 +574,8 @@ func (f *File) shapeTreeHyperlinkIDs(children []decodeShapeTreeChild, relsPath s
 }
 
 // shapeHyperlinkID provides a function to get the id of the hyperlink
-// relationship of the shape: first the common non-visual properties (the
-// click-through link), then the runs of the shape text. When the runs
-// contain different hyperlinks, it returns ErrShapeHyperlinkAmbiguous.
+// relationship of the shape: the click link first, then the runs of the
+// text (ErrShapeHyperlinkAmbiguous when the runs have different links).
 func shapeHyperlinkID(shape *decodeShape, pic *decodePicture) (string, error) {
 	if pic != nil && pic.NonVisualPictureProperties != nil &&
 		pic.NonVisualPictureProperties.CommonNonVisualProperties != nil {
@@ -664,6 +635,13 @@ func childHyperlinkID(child *decodeShapeTreeChild) string {
 	if child.Shape != nil {
 		id, _ := shapeHyperlinkID(child.Shape, nil)
 		return id
+	}
+
+	if child.Connector != nil && child.Connector.NonVisualConnectorProperties != nil &&
+		child.Connector.NonVisualConnectorProperties.CommonNonVisualProperties != nil {
+		if hlink := child.Connector.NonVisualConnectorProperties.CommonNonVisualProperties.HyperlinkClick; hlink != nil {
+			return hlink.ID
+		}
 	}
 
 	if child.GroupShape != nil && child.GroupShape.NonVisualGroupShapeProperties != nil &&

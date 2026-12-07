@@ -17,8 +17,7 @@ import (
 )
 
 // slideLayoutRef is a slide layout of the presentation: the id of the layout
-// (the id attribute of the p:sldLayoutId element of the slide master) and the
-// part paths of the slide master and the slide layout.
+// and the part paths of the slide master and the slide layout.
 type slideLayoutRef struct {
 	id     int
 	master string
@@ -36,9 +35,7 @@ var sldLayoutIDAttrRe = regexp.MustCompile(` id="(\d+)"`)
 var sldLayoutIDRelAttrRe = regexp.MustCompile(` r:id="(rId\d+)"`)
 
 // slideLayoutRefs provides a function to get the slide layouts of the
-// presentation (the p:sldLayoutId elements of the sldLayoutIdLst element of
-// each slide master), in the document order of the slide masters (the part
-// order) and the layout id lists.
+// presentation, in the document order of the slide masters.
 func (f *File) slideLayoutRefs() ([]slideLayoutRef, error) {
 	var refs []slideLayoutRef
 	for _, masterPath := range f.slideMasterPaths() {
@@ -95,13 +92,7 @@ func (f *File) layoutReader(layoutID int) (*decodeSlideLayout, string, error) {
 
 // layoutCheckModifiable provides a function to check the slide layout for
 // the elements that are not supported by the layout modification (the
-// modification of the layout is not supported for such parts, so the layout
-// cannot be modified without losing the content of such elements). The
-// elements of the slide layout (the color map override, the transition, the
-// timing, the extension list and the markup compatibility element of the
-// root) are preserved on the layout round trip (the transition is modeled
-// by the attributes and the raw content of the children, the timing and the
-// other elements are preserved as-is).
+// modification would lose the content of such elements).
 func (f *File) layoutCheckModifiable(path string, ds *decodeSlideLayout) error {
 	raw := f.readBytes(path)
 
@@ -148,22 +139,27 @@ func (f *File) GetSlideLayoutList() (list []int) {
 	return list
 }
 
-// GetLayoutShapes provides a function to get the shapes of the slide layout
-// by the given layout id, in the document order.
-func (f *File) GetLayoutShapes(layoutID int) ([]decodeShape, error) {
+// GetLayoutShapes provides a function to get the shapes (p:sp) of the slide
+// layout by the given layout id, in the document order of the shape tree.
+func (f *File) GetLayoutShapes(layoutID int) ([]Shape, error) {
+	var shapes []Shape
 	ds, _, err := f.layoutReader(layoutID)
 	if err != nil {
-		return nil, err
+		return shapes, err
 	}
 
-	return ds.CommonSlideData.shapes(), nil
+	for _, d := range ds.CommonSlideData.shapes() {
+		shapes = append(shapes, toShape(d))
+	}
+
+	return shapes, nil
 }
 
 // CreateLayoutShape provides a function to create a new shape (p:sp) in the
 // shape tree of the slide layout by the given layout id, and returns the id
 // of the new shape. The new shape is appended to the end of the shape tree:
 // it is drawn above the existing shapes of the layout.
-func (f *File) CreateLayoutShape(layoutID int, shapeProperties DecodeShapeProperties, textBody DecodeTextBody) (int, error) {
+func (f *File) CreateLayoutShape(layoutID int, shapeProperties ShapeProperties, textBody TextBody) (int, error) {
 	ds, path, err := f.layoutReader(layoutID)
 	if err != nil {
 		return -1, err
@@ -200,7 +196,7 @@ func (f *File) DeleteLayoutShape(layoutID int, shapeID int) error {
 // SetLayoutShapeTextBody provides a function to set the shape text body by
 // the given layout id and shape id, replacing the current text body of the
 // shape.
-func (f *File) SetLayoutShapeTextBody(layoutID int, shapeID int, textBody DecodeTextBody) error {
+func (f *File) SetLayoutShapeTextBody(layoutID int, shapeID int, textBody TextBody) error {
 	ds, path, err := f.layoutReader(layoutID)
 	if err != nil {
 		return err
@@ -235,19 +231,19 @@ func (f *File) SetLayoutShapeText(layoutID int, shapeID int, text string) error 
 		return ErrShapeNotExist{shapeID}
 	}
 	if shape.TextBody == nil {
-		shape.TextBody = &DecodeTextBody{
-			BodyProperties: &DecodeBodyProperties{},
+		shape.TextBody = &TextBody{
+			BodyProperties: &BodyProperties{},
 			ListStyle:      &struct{}{},
 		}
 	}
-	shape.TextBody.Paragraph = []DecodeParagraph{newSetShapeTextParagraph(text)}
+	shape.TextBody.Paragraph = []Paragraph{newSetShapeTextParagraph(text)}
 
 	return f.saveSlideLayout(path, ds)
 }
 
 // SetLayoutShapeXfrm provides a function to set the position and the size
 // (a:xfrm) of the shape of the slide layout by the given layout id and shape id.
-func (f *File) SetLayoutShapeXfrm(layoutID int, shapeID int, xfrm DecodeXfrm) error {
+func (f *File) SetLayoutShapeXfrm(layoutID int, shapeID int, xfrm Xfrm) error {
 	ds, path, err := f.layoutReader(layoutID)
 	if err != nil {
 		return err
@@ -260,7 +256,7 @@ func (f *File) SetLayoutShapeXfrm(layoutID int, shapeID int, xfrm DecodeXfrm) er
 		return ErrShapeNotExist{shapeID}
 	}
 	if shape.ShapeProperties == nil {
-		shape.ShapeProperties = &DecodeShapeProperties{}
+		shape.ShapeProperties = &ShapeProperties{}
 	}
 	shape.ShapeProperties.Xfrm = &xfrm
 
@@ -270,7 +266,7 @@ func (f *File) SetLayoutShapeXfrm(layoutID int, shapeID int, xfrm DecodeXfrm) er
 // SetLayoutShapeFill provides a function to set the solid fill of the shape
 // of the slide layout by the given layout id and shape id, replacing the
 // current fill of the shape.
-func (f *File) SetLayoutShapeFill(layoutID int, shapeID int, fill DecodeSolidFill) error {
+func (f *File) SetLayoutShapeFill(layoutID int, shapeID int, fill SolidFill) error {
 	ds, path, err := f.layoutReader(layoutID)
 	if err != nil {
 		return err
@@ -283,7 +279,7 @@ func (f *File) SetLayoutShapeFill(layoutID int, shapeID int, fill DecodeSolidFil
 		return ErrShapeNotExist{shapeID}
 	}
 	if shape.ShapeProperties == nil {
-		shape.ShapeProperties = &DecodeShapeProperties{}
+		shape.ShapeProperties = &ShapeProperties{}
 	}
 	shape.ShapeProperties.NoFill = nil
 	shape.ShapeProperties.SolidFill = &fill
@@ -294,7 +290,7 @@ func (f *File) SetLayoutShapeFill(layoutID int, shapeID int, fill DecodeSolidFil
 // GetLayoutShapeFill provides a function to get the solid fill of the shape
 // of the slide layout by the given layout id and shape id. It returns nil
 // when the shape has no solid fill.
-func (f *File) GetLayoutShapeFill(layoutID int, shapeID int) (*DecodeSolidFill, error) {
+func (f *File) GetLayoutShapeFill(layoutID int, shapeID int) (*SolidFill, error) {
 	ds, _, err := f.layoutReader(layoutID)
 	if err != nil {
 		return nil, err
@@ -313,7 +309,7 @@ func (f *File) GetLayoutShapeFill(layoutID int, shapeID int) (*DecodeSolidFill, 
 // SetSlideLayoutBackground provides a function to set the background of the
 // slide layout by the given layout id, replacing the current background of
 // the layout.
-func (f *File) SetSlideLayoutBackground(layoutID int, background DecodeBackground) error {
+func (f *File) SetSlideLayoutBackground(layoutID int, background Background) error {
 	ds, path, err := f.layoutReader(layoutID)
 	if err != nil {
 		return err
@@ -330,7 +326,7 @@ func (f *File) SetSlideLayoutBackground(layoutID int, background DecodeBackgroun
 // GetSlideLayoutBackground provides a function to get the background of the
 // slide layout by the given layout id. It returns nil when the layout has no
 // explicit background and inherits it from the slide master.
-func (f *File) GetSlideLayoutBackground(layoutID int) (*DecodeBackground, error) {
+func (f *File) GetSlideLayoutBackground(layoutID int) (*Background, error) {
 	ds, _, err := f.layoutReader(layoutID)
 	if err != nil {
 		return nil, err
@@ -436,7 +432,7 @@ func (f *File) SetLayoutShapeHyperLink(layoutID, shapeID int, link string, linkT
 	}
 
 	relsPath := f.getSlideRelsPath(path)
-	var hlink *Hyperlink
+	var hlink *encodeHyperlink
 	switch linkType {
 	case LinkTypeExternal:
 		hlink = f.partHyperlinkRelationship(path, relsPath, link)
@@ -611,12 +607,8 @@ func (f *File) NewSlideLayout(layoutID int) (int, error) {
 var sldLayoutIDListEndRe = regexp.MustCompile(`</[A-Za-z0-9]+:sldLayoutIdLst>`)
 
 // addSlideLayoutIDToMaster provides a function to add the slide layout id
-// element (p:sldLayoutId) to the slide layout id list (sldLayoutIdLst) of
-// the slide master: the element is inserted before the end of the list, or
-// the list is created before the first of the transition, the timing, the
-// header footer, the text styles and the extension list elements (the order
-// of the elements of the slide master by the schema), or before the end of
-// the slide master root element.
+// element to the slide layout id list of the slide master (the list is
+// created in the schema position when it is absent).
 func (f *File) addSlideLayoutIDToMaster(path string, layoutID, rID int) error {
 	raw := f.readBytes(path)
 	prefix := "p:"
